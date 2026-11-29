@@ -163,7 +163,7 @@ fun PlayerApp(env: AppEnv) {
                 PlayerSheetLayer(env, sheet)
 
                 // pagine sopra alle sezioni
-                for (o in listOf(Overlay.Analyzer, Overlay.Log, Overlay.Lyrics, Overlay.Cover, Overlay.Tags, Overlay.Source)) {
+                for (o in listOf(Overlay.Analyzer, Overlay.Log, Overlay.Lyrics, Overlay.Cover, Overlay.Tags, Overlay.Source, Overlay.AutoEq)) {
                     AnimatedVisibility(
                         visible = env.overlay == o,
                         enter = slideInVertically(tween(260)) { it / 6 } + fadeIn(tween(200)),
@@ -177,6 +177,7 @@ fun PlayerApp(env: AppEnv) {
                                 Overlay.Cover -> CoverPage(env)
                                 Overlay.Tags -> TagEditorPage(env)
                                 Overlay.Source -> SourcePage(env)
+                                Overlay.AutoEq -> com.marco.mlplayer.ui.eq.AutoEqScreen(env)
                                 Overlay.None -> {}
                             }
                         }
