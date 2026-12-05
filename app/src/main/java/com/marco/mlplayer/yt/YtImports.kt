@@ -82,6 +82,13 @@ class YtImports(context: Context) {
         return new.size
     }
 
+    /** Sostituisce l'elenco con quello di [text] (sincronizzazione con il PC). */
+    @Synchronized
+    fun replaceFrom(text: String) {
+        all = parse(JSONObject(text))
+        save()
+    }
+
     private fun parse(o: JSONObject): List<Imp> {
         val a = o.optJSONArray("items") ?: return emptyList()
         return (0 until a.length()).mapNotNull { i ->

@@ -6,12 +6,13 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.marco.mlplayer.MLPlayerApp
+import com.marco.mlplayer.connect.Connect
 import com.marco.mlplayer.data.Track
 import com.marco.mlplayer.util.AppLog
 import kotlinx.coroutines.launch
 
 /** Pagine a tutto schermo sopra alle sezioni (si chiudono con la freccia o il tasto indietro). */
-enum class Overlay { None, Log, Analyzer, Lyrics, Cover, Tags, Source, AutoEq }
+enum class Overlay { None, Log, Analyzer, Lyrics, Cover, Tags, Source, AutoEq, Devices }
 
 /** Sezioni della barra di navigazione in basso. */
 enum class Tab(val label: String) {
@@ -253,6 +254,8 @@ class AppEnv(val app: MLPlayerApp) {
     var tabBeforePlayer = Tab.Home
 
     fun select(t: Tab) {
+        // collegato al PC il «lettore» è quello del PC
+        if (t == Tab.NowPlaying && Connect.active != null) { overlay = Overlay.Devices; return }
         if (tab == t) currentNav?.popToRoot()
         // toccare Home mentre sei già in Home: torna alla schermata principale (chiude ricerca e pagine aperte)
         if (t == Tab.Home && tab == Tab.Home) YtUi.reset()
@@ -340,6 +343,8 @@ class AppEnv(val app: MLPlayerApp) {
     }
 
     fun openNowPlaying() {
+        // collegato al PC si resta dove si è: il brano parte là e si vede nella barra in basso
+        if (Connect.active != null) return
         overlay = Overlay.None
         if (tab != Tab.NowPlaying) tabBeforePlayer = tab
         tab = Tab.NowPlaying
@@ -366,6 +371,7 @@ class AppEnv(val app: MLPlayerApp) {
     }
 
     fun playPause() {
+        if (Connect.active != null) { Connect.command("toggle"); return }
         val e = engine
         if (e.currentTrack == null && library.tracks.isNotEmpty()) shuffleAll() else e.togglePlayPause()
     }

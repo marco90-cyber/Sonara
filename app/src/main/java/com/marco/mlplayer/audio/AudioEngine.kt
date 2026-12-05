@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.marco.mlplayer.connect.Connect
 import com.marco.mlplayer.yt.Yt
 import kotlinx.coroutines.launch
 import com.marco.mlplayer.yt.YtDataSource
@@ -194,6 +195,7 @@ class AudioEngine(
 
             override fun onIsPlayingChanged(isPlayingNow: Boolean) {
                 isPlaying = isPlayingNow
+                if (isPlayingNow) Connect.onLocalPlayback()
                 AppLog.d("Audio", "isPlaying=$isPlayingNow")
             }
 
@@ -336,7 +338,7 @@ class AudioEngine(
     /** Radio infinita: quando mancano 2 brani alla fine, accoda quelli che YouTube Music propone dopo l'ultimo. */
     private fun maybeExtendRadio() {
         val a = app as com.marco.mlplayer.MLPlayerApp
-        if (!a.settings.infiniteRadio || player.shuffleModeEnabled || player.repeatMode != Player.REPEAT_MODE_OFF) return
+        if (Connect.active != null || !a.settings.infiniteRadio || player.shuffleModeEnabled || player.repeatMode != Player.REPEAT_MODE_OFF) return
         val t = currentTrack ?: return
         if (queueSize - queueIndex > 2) return
         val item = Yt.itemOf(t) ?: return
@@ -415,10 +417,14 @@ class AudioEngine(
     }
 
     /** Mette il brano subito dopo quello in riproduzione (se la coda è vuota, lo fa partire). */
-    fun playNext(t: Track) = insertInQueue(t, player.currentMediaItemIndex + 1)
+    fun playNext(t: Track) {
+        if (!Connect.takeInsert(t, next = true)) insertInQueue(t, player.currentMediaItemIndex + 1)
+    }
 
     /** Mette il brano in fondo alla coda (se la coda è vuota, lo fa partire). */
-    fun addToQueue(t: Track) = insertInQueue(t, queue.size)
+    fun addToQueue(t: Track) {
+        if (!Connect.takeInsert(t, next = false)) insertInQueue(t, queue.size)
+    }
 
     private fun insertInQueue(t: Track, at: Int) {
         if (queue.isEmpty() || player.mediaItemCount == 0) {
@@ -455,6 +461,40 @@ class AudioEngine(
 
     fun playQueue(tracks: List<Track>, startIndex: Int, shuffle: Boolean = false) {
         if (tracks.isEmpty()) return
+        // collegato al PC con Sonara Connect: suona là
+        if (Connect.takeQueue(tracks, startIndex, shuffle)) return
+        startQueue(tracks, startIndex, shuffle, 0L, true)
+    }
+
+    /** La coda nell'ordine in cui suona (con «Casuale» acceso è quello mescolato) e la posizione del brano attuale. */
+    fun playOrder(): Pair<List<Track>, Int> {
+        val timeline = player.currentTimeline
+        if (queue.isEmpty() || timeline.isEmpty) return emptyList<Track>() to 0
+        val out = ArrayList<Track>()
+        var current = 0
+        var i = timeline.getFirstWindowIndex(player.shuffleModeEnabled)
+        while (i != C.INDEX_UNSET && out.size < timeline.windowCount) {
+            if (i == player.currentMediaItemIndex) current = out.size
+            queue.getOrNull(i)?.let { out.add(it) }
+            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+        }
+        return out to current
+    }
+
+    /** Sta suonando, o suonerà appena pronto. */
+    val wantsPlay: Boolean
+        get() = player.playWhenReady && !controls.pausing && player.playbackState != Player.STATE_ENDED && player.playbackState != Player.STATE_IDLE
+
+    fun pause() {
+        if (player.playWhenReady) controls.pause()
+    }
+
+    /** Riprende qui una coda arrivata dal PC, dal brano e dal punto indicati. */
+    fun resumeQueue(tracks: List<Track>, startIndex: Int, positionMs: Long, play: Boolean) {
+        if (tracks.isNotEmpty()) startQueue(tracks, startIndex, false, positionMs, play)
+    }
+
+    private fun startQueue(tracks: List<Track>, startIndex: Int, shuffle: Boolean, positionMs: Long, play: Boolean) {
         scanCancel.set(true)            // annulla le analisi della coda precedente
         scanCancel = java.util.concurrent.atomic.AtomicBoolean(false)
         scanQueued.clear()
@@ -466,9 +506,9 @@ class AudioEngine(
         consecutiveErrors = 0
         val start = startIndex.coerceIn(0, tracks.lastIndex)
         player.shuffleModeEnabled = shuffle
-        player.setMediaItems(tracks.map { toMediaItem(it) }, start, 0L)
+        player.setMediaItems(tracks.map { toMediaItem(it) }, start, positionMs.coerceAtLeast(0L))
         player.prepare()
-        player.play()
+        if (play) player.play() else player.pause()
         updateCurrent()
         prefetchNext()
         AppLog.i("Audio", "Coda di ${tracks.size} brani, avvio da #$start (${tracks[start].title})")

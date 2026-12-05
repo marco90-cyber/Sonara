@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.PlayArrow
@@ -287,6 +288,13 @@ fun SearchPage(env: AppEnv, idle: @Composable (open: (Yt.Entry) -> Unit, search:
                 style = MaterialTheme.typography.headlineMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
+            val linked = com.marco.mlplayer.connect.Connect.active != null
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(if (linked) cs.primary else cs.surfaceContainerHigh)
+                    .clickable { env.feedback.tapScreen(); env.overlay = Overlay.Devices },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.Devices, contentDescription = "Dispositivi", tint = if (linked) cs.onPrimary else cs.onSurface) }
+            Spacer(Modifier.width(10.dp))
             Box(
                 Modifier.size(44.dp).clip(CircleShape).background(cs.primary)
                     .clickable { env.feedback.tapScreen(); env.tab = Tab.Settings },

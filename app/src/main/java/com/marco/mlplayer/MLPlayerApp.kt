@@ -74,6 +74,7 @@ class MLPlayerApp : Application() {
         feedback = Feedback(this, settings)
         engine = AudioEngine(this, settings, library)
         engine.connectService()
+        com.marco.mlplayer.connect.Connect.init(this)
 
         appScope.launch {
             library.load()

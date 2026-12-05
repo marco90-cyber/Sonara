@@ -31,6 +31,10 @@ pubbliche di Spotify, Deezer e YouTube.
 - **Le tue playlist ovunque siano.** Incolla il link di una playlist pubblica di Spotify, Deezer o YouTube e la ritrovi in Sonara.
 - **Anche offline e in auto.** Download in una cartella a scelta, Android Auto, copia di riserva per ritrovare tutto dopo una reinstallazione.
 
+## Sonara Connect
+
+Dal pulsante **Dispositivi** in alto nella Home comandi [Sonara per Windows](https://github.com/marco90-cyber/Sonara4windows) sullo stesso Wi-Fi: si abbina una volta con un codice di 6 cifre, la musica passa dal telefono al PC e ritorno, e libreria, playlist e gusti si sincronizzano a mano.
+
 ## Funzioni
 
 ### Ricerca e scoperta

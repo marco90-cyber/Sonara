@@ -86,6 +86,8 @@ private fun runReset(env: AppEnv, kind: ResetKind): String? {
             resetSettings(env)
         }
     }
+    // ripartendo da zero la prossima sincronizzazione col PC unisce soltanto: lì non si cancella niente
+    if (dataKind) com.marco.mlplayer.connect.Connect.forgetSync()
     AppLog.i("Ripristino", kind.done)
     return kind.done
 }

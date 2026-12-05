@@ -103,6 +103,12 @@ object YtOverrides {
         return incoming.size
     }
 
+    /** Sostituisce le sorgenti cambiate con quelle di [text] (sincronizzazione con il PC). */
+    fun replaceFrom(text: String) {
+        map = parse(JSONObject(text).optJSONArray("overrides"))
+        save()
+    }
+
     /** Toglie tutte le sorgenti cambiate. */
     fun clearAll() {
         map = emptyMap()

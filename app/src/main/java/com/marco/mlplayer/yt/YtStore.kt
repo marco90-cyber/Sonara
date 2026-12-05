@@ -301,6 +301,24 @@ class YtStore(context: Context) {
         return fav.size + his.size + sav.size + newPlays + newLists
     }
 
+    /** Sostituisce tutto con i dati di [text] (sincronizzazione con il PC). */
+    @Synchronized
+    fun replaceFrom(text: String) {
+        val o = JSONObject(text)
+        favorites = items(o.optJSONArray("favorites"))
+        history = items(o.optJSONArray("history")).take(300)
+        searches = o.optJSONArray("searches")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+        saved = entries(o.optJSONArray("saved"))
+        dislikes = items(o.optJSONArray("dislikes"))
+        plays = playsOf(o.optJSONArray("plays"))
+        myPlaylists = playlistsOf(o.optJSONArray("playlists"))
+        skips = o.optJSONObject("skips")?.let { j -> j.keys().asSequence().associateWith { j.optInt(it) }.filterValues { it > 0 } } ?: emptyMap()
+        trackGenres = strMap(o.optJSONObject("trackGenres"))
+        artistGenres = strMap(o.optJSONObject("artistGenres"))
+        tasteVersion++
+        save()
+    }
+
     /** Scrive il file in coda su un thread dedicato: l'ordine è quello delle modifiche e il file non resta mai a metà. */
     private fun save() {
         writer.write(exportJson()) { AppLog.e("YouTube", "Salvataggio non riuscito", it) }

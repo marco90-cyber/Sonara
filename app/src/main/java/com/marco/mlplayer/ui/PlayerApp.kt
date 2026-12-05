@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.marco.mlplayer.AppUpdateHost
+import com.marco.mlplayer.connect.Connect
 import com.marco.mlplayer.data.rememberCover
 import kotlinx.coroutines.delay
 
@@ -132,7 +133,8 @@ fun PlayerApp(env: AppEnv) {
                     contentWindowInsets = WindowInsets(0),
                     bottomBar = {
                         Column(Modifier.background(cs.surface)) {
-                            if (env.engine.currentTrack != null) MiniPlayer(
+                            if (Connect.active != null) RemoteBar(env)
+                            else if (env.engine.currentTrack != null) MiniPlayer(
                                 env,
                                 Modifier
                                     .graphicsLayer { alpha = (1f - sheet.expansion.value * 2.2f).coerceIn(0f, 1f) }
@@ -160,10 +162,10 @@ fun PlayerApp(env: AppEnv) {
                 }
 
                 // lettore: cresce dal mini player e si chiude trascinando in basso
-                PlayerSheetLayer(env, sheet)
+                if (Connect.active == null) PlayerSheetLayer(env, sheet)
 
                 // pagine sopra alle sezioni
-                for (o in listOf(Overlay.Analyzer, Overlay.Log, Overlay.Lyrics, Overlay.Cover, Overlay.Tags, Overlay.Source, Overlay.AutoEq)) {
+                for (o in listOf(Overlay.Analyzer, Overlay.Log, Overlay.Lyrics, Overlay.Cover, Overlay.Tags, Overlay.Source, Overlay.AutoEq, Overlay.Devices)) {
                     AnimatedVisibility(
                         visible = env.overlay == o,
                         enter = slideInVertically(tween(260)) { it / 6 } + fadeIn(tween(200)),
@@ -178,6 +180,7 @@ fun PlayerApp(env: AppEnv) {
                                 Overlay.Tags -> TagEditorPage(env)
                                 Overlay.Source -> SourcePage(env)
                                 Overlay.AutoEq -> com.marco.mlplayer.ui.eq.AutoEqScreen(env)
+                                Overlay.Devices -> DevicesPage(env)
                                 Overlay.None -> {}
                             }
                         }
@@ -193,6 +196,13 @@ fun PlayerApp(env: AppEnv) {
                 // benvenuto: al primo avvio, o riaperto dalle Impostazioni
                 if (env.showWelcome) WelcomeScreen(env)
 
+                // messaggi di Sonara Connect
+                LaunchedEffect(Connect.notice) {
+                    val n = Connect.notice ?: return@LaunchedEffect
+                    env.message = n
+                    Connect.notice = null
+                }
+
                 // messaggi brevi (salvataggi, permessi)
                 val snack = remember { SnackbarHostState() }
                 LaunchedEffect(env.message) {
@@ -203,7 +213,7 @@ fun PlayerApp(env: AppEnv) {
                     if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) act?.second?.invoke()
                     if (env.message == m) env.message = null
                 }
-                SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (env.tab != Tab.NowPlaying && env.engine.currentTrack != null) 160.dp else 88.dp))
+                SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (Connect.active != null || (env.tab != Tab.NowPlaying && env.engine.currentTrack != null)) 160.dp else 88.dp))
                 AppUpdateHost()
             }
         }
