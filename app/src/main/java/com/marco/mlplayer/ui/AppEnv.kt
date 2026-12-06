@@ -35,6 +35,10 @@ interface Actions {
     fun exportData()
     /** Fa scegliere il file di un altro telefono e lo importa (poi l'app riparte). */
     fun importData()
+    /** Come [exportData] ma si sceglie cosa mettere nel file. */
+    fun exportSelected()
+    /** Come [importData] ma si sceglie cosa prendere dal file e se tenere quello che c'è già. */
+    fun importSelected()
     /** Chiede di nuovo la cartella [tree] con il permesso di scrittura (per tag, copertine e testi). */
     fun requestWriteAccess(tree: String)
     fun shareText(text: String, subject: String)

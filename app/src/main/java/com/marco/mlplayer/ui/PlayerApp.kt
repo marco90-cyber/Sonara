@@ -196,6 +196,9 @@ fun PlayerApp(env: AppEnv) {
                 // benvenuto: al primo avvio, o riaperto dalle Impostazioni
                 if (env.showWelcome) WelcomeScreen(env)
 
+                // «scegli cosa passare» (esporta, importa, Connect)
+                com.marco.mlplayer.connect.Transfers.request?.let { TransferPicker(it) }
+
                 // messaggi di Sonara Connect
                 LaunchedEffect(Connect.notice) {
                     val n = Connect.notice ?: return@LaunchedEffect

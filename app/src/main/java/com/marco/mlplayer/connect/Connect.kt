@@ -398,37 +398,84 @@ object Connect {
         com.marco.mlplayer.ui.resetHomeFeed()
     }
 
+    /** I dati di questo telefono, com'è il formato di Connect. */
+    fun snapshot(a: MLPlayerApp): JSONObject = capture(a)
+
+    /** Sostituisce i dati di questo telefono con [data]. */
+    fun applyData(a: MLPlayerApp, data: JSONObject) = replace(a, data)
+
+    /** Cosa si è scelto di passare, e se sostituire quello che c'è già. */
+    class Choice(val selection: Selective.Selection, val replace: Boolean)
+
     /** Sopra questo numero di cancellazioni «Sincronizza ora» chiede conferma. */
     private const val ASK_REMOVALS = 10
 
     /**
      * «Sincronizza ora», «Invia al PC», «Prendi dal PC». [confirm] chiede all'utente quando si cancellerebbe tanto;
+     * [choose] fa scegliere cosa passare (riceve i dati da cui scegliere, null = annullato);
      * [done] riceve il riassunto di cosa è cambiato.
      */
-    fun sync(mode: SyncMode, confirm: suspend (String) -> Boolean, done: (String) -> Unit) = launch { a ->
+    fun sync(
+        mode: SyncMode, confirm: suspend (String) -> Boolean, choose: suspend (JSONObject, SyncMode) -> Choice?,
+        done: (String) -> Unit,
+    ) = launch { a ->
         val pc = active ?: return@launch
         if (busy != null) return@launch
         busy = "${mode.label}…"
         try {
-            val before = capture(a).toString()
-            val r = call(pc, "POST", "/sync", JSONObject().put("mode", mode.wire).put("since", pc.syncId).put("data", JSONObject(before)), 90_000)
-            val phone = r.getJSONObject("phone")
-            val onPc = r.getJSONObject("pc")
-            val summary = "Telefono: ${phone.optInt("added")} aggiunti, ${phone.optInt("removed")} tolti\n" +
-                "PC: ${onPc.optInt("added")} aggiunti, ${onPc.optInt("removed")} tolti"
-            if (mode == SyncMode.Sync && phone.optInt("removed") + onPc.optInt("removed") >= ASK_REMOVALS) {
-                busy = null
-                if (!confirm("$summary\n\nProcedere?")) return@launch
-                busy = "${mode.label}…"
+            val before = capture(a)
+            val beforeText = before.toString()
+            when (mode) {
+                SyncMode.Sync -> {
+                    val r = call(pc, "POST", "/sync", JSONObject().put("mode", "sync").put("since", pc.syncId).put("data", before), 90_000)
+                    val phone = r.getJSONObject("phone")
+                    val onPc = r.getJSONObject("pc")
+                    val summary = "Telefono: ${phone.optInt("added")} aggiunti, ${phone.optInt("removed")} tolti\n" +
+                        "PC: ${onPc.optInt("added")} aggiunti, ${onPc.optInt("removed")} tolti"
+                    if (phone.optInt("removed") + onPc.optInt("removed") >= ASK_REMOVALS) {
+                        busy = null
+                        if (!confirm("$summary\n\nProcedere?")) return@launch
+                        busy = "${mode.label}…"
+                    }
+                    if (capture(a).toString() != beforeText) throw ConnectException(0, "I dati del telefono sono cambiati nel frattempo: riprova")
+                    replace(a, r.getJSONObject("data"))
+                    call(pc, "POST", "/commit", JSONObject().put("id", r.getString("id")), 60_000)
+                    update((paired.firstOrNull { it.id == pc.id } ?: pc).copy(syncId = r.getString("id")))
+                    AppLog.i(TAG, "${mode.label}: ${summary.replace('\n', ' ')}")
+                    done(summary)
+                }
+                SyncMode.Push -> {
+                    busy = null
+                    val c = choose(before, mode) ?: return@launch
+                    busy = "${mode.label}…"
+                    val body = JSONObject().put("mode", "push").put("select", c.selection.toJson()).put("replace", c.replace)
+                        .put("data", Selective.filter(before, c.selection))
+                    val r = call(pc, "POST", "/sync", body, 90_000)
+                    // un PC non aggiornato manderebbe tutto: meglio fermarsi prima che applichi qualcosa
+                    if (r.optInt("proto") < 2) throw ConnectException(0, "Aggiorna Sonara sul PC per scegliere cosa inviare")
+                    val onPc = r.getJSONObject("pc")
+                    call(pc, "POST", "/commit", JSONObject().put("id", r.getString("id")), 60_000)
+                    val summary = "PC: ${onPc.optInt("added")} aggiunti, ${onPc.optInt("removed")} tolti"
+                    AppLog.i(TAG, "${mode.label}: $summary")
+                    done(summary)
+                }
+                SyncMode.Pull -> {
+                    val r = call(pc, "POST", "/sync", JSONObject().put("mode", "pull").put("data", JSONObject().put("library", JSONObject())), 90_000)
+                    if (r.optInt("proto") < 2) throw ConnectException(0, "Aggiorna Sonara sul PC per scegliere cosa prendere")
+                    val theirs = r.getJSONObject("data")
+                    busy = null
+                    val c = choose(theirs, mode) ?: return@launch
+                    busy = "${mode.label}…"
+                    val result = Selective.overlay(before, theirs, c.selection, c.replace)
+                    if (capture(a).toString() != beforeText) throw ConnectException(0, "I dati del telefono sono cambiati nel frattempo: riprova")
+                    val (added, removed) = Selective.count(before, result)
+                    replace(a, result)
+                    call(pc, "POST", "/commit", JSONObject().put("id", r.getString("id")), 60_000)
+                    val summary = "Telefono: $added aggiunti, $removed tolti"
+                    AppLog.i(TAG, "${mode.label}: $summary")
+                    done(summary)
+                }
             }
-            if (mode != SyncMode.Push) {
-                if (capture(a).toString() != before) throw ConnectException(0, "I dati del telefono sono cambiati nel frattempo: riprova")
-                replace(a, r.getJSONObject("data"))
-            }
-            call(pc, "POST", "/commit", JSONObject().put("id", r.getString("id")), 60_000)
-            update((paired.firstOrNull { it.id == pc.id } ?: pc).copy(syncId = r.getString("id")))
-            AppLog.i(TAG, "${mode.label}: ${summary.replace('\n', ' ')}")
-            done(summary)
         } catch (e: Exception) {
             AppLog.e(TAG, "${mode.label} non riuscita", e)
             done("Non riuscita: ${e.message}")

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,6 +69,7 @@ import com.marco.mlplayer.connect.FoundPc
 import com.marco.mlplayer.connect.PairedPc
 import com.marco.mlplayer.connect.RemoteState
 import com.marco.mlplayer.connect.SyncMode
+import com.marco.mlplayer.connect.Transfers
 import com.marco.mlplayer.util.mmss
 import com.marco.mlplayer.yt.Yt
 import kotlinx.coroutines.CompletableDeferred
@@ -132,7 +134,6 @@ fun DevicesPage(env: AppEnv) {
     var codeFor by remember { mutableStateOf<FoundPc?>(null) }
     var typing by remember { mutableStateOf(false) }
     var forget by remember { mutableStateOf<PairedPc?>(null) }
-    var askMode by remember { mutableStateOf<SyncMode?>(null) }
     var question by remember { mutableStateOf<Pair<String, CompletableDeferred<Boolean>>?>(null) }
     var result by remember { mutableStateOf<Pair<String, String>?>(null) }
 
@@ -142,6 +143,9 @@ fun DevicesPage(env: AppEnv) {
         val answer = CompletableDeferred<Boolean>()
         question = text to answer
         answer.await()
+    }, choose = { data, m ->
+        if (m == SyncMode.Push) Transfers.ask("Invia al PC", "Scegli cosa mandare al PC.", data, true, "Invia")
+        else Transfers.ask("Prendi dal PC", "Scegli cosa prendere dal PC.", data, true, "Prendi")
     }) { result = mode.label to it }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -197,8 +201,8 @@ fun DevicesPage(env: AppEnv) {
                         Text("Libreria e playlist, gusti e cronologia, sorgenti cambiate.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         Button(onClick = { transfer(SyncMode.Sync) }, enabled = Connect.busy == null, modifier = Modifier.fillMaxWidth()) { Text(SyncMode.Sync.label) }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = { askMode = SyncMode.Push }, enabled = Connect.busy == null, modifier = Modifier.weight(1f)) { Text(SyncMode.Push.label) }
-                            FilledTonalButton(onClick = { askMode = SyncMode.Pull }, enabled = Connect.busy == null, modifier = Modifier.weight(1f)) { Text(SyncMode.Pull.label) }
+                            FilledTonalButton(onClick = { transfer(SyncMode.Push) }, enabled = Connect.busy == null, modifier = Modifier.weight(1f)) { Text(SyncMode.Push.label) }
+                            FilledTonalButton(onClick = { transfer(SyncMode.Pull) }, enabled = Connect.busy == null, modifier = Modifier.weight(1f)) { Text(SyncMode.Pull.label) }
                         }
                     }
                 }
@@ -238,11 +242,6 @@ fun DevicesPage(env: AppEnv) {
     }
     forget?.let { p ->
         Confirm("Dimenticare ${p.name}?", "Per ricollegarlo servirà un nuovo codice.", "Dimentica", { forget = null }) { forget = null; Connect.forget(p) }
-    }
-    askMode?.let { m ->
-        val text = if (m == SyncMode.Push) "Il PC diventa uguale al telefono: quello che c'è solo sul PC viene tolto."
-        else "Il telefono diventa uguale al PC: quello che c'è solo sul telefono viene tolto."
-        Confirm("${m.label}?", text, m.label, { askMode = null }) { askMode = null; transfer(m) }
     }
     question?.let { (text, answer) ->
         Confirm("Sincronizzando si cancellano diversi elementi", text, "Procedi", { question = null; answer.complete(false) }) { question = null; answer.complete(true) }
@@ -352,5 +351,67 @@ private fun Confirm(title: String, text: String, ok: String, onDismiss: () -> Un
         onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(text) },
         confirmButton = { TextButton(onClick = onOk) { Text(ok) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
+    )
+}
+
+/** «Scegli cosa passare»: voci intere, le playlist una per una e, se serve, se tenere o sostituire quello che c'è già. */
+@Composable
+fun TransferPicker(req: com.marco.mlplayer.connect.TransferRequest) {
+    val cat = remember(req) { com.marco.mlplayer.connect.Selective.catalog(req.data) }
+    var favorites by remember(req) { mutableStateOf(cat.favorites > 0) }
+    var saved by remember(req) { mutableStateOf(cat.saved > 0) }
+    var taste by remember(req) { mutableStateOf(cat.hasTaste) }
+    var sources by remember(req) { mutableStateOf(cat.sources > 0) }
+    val playlists = remember(req) { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(cat.playlists.map { it.id }) } }
+    val imports = remember(req) { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(cat.imports.map { it.id }) } }
+    var replace by remember(req) { mutableStateOf(false) }
+    val selection = com.marco.mlplayer.connect.Selective.Selection(favorites, saved, taste, sources, playlists.toSet(), imports.toSet())
+    val everything = favorites == (cat.favorites > 0) && saved == (cat.saved > 0) && taste == cat.hasTaste && sources == (cat.sources > 0) &&
+        playlists.size == cat.playlists.size && imports.size == cat.imports.size
+
+    @Composable
+    fun Check(text: String, on: Boolean, change: (Boolean) -> Unit) {
+        Row(Modifier.fillMaxWidth().clickable { change(!on) }, verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Checkbox(on, { change(it) })
+            Text(text, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = req.onCancel,
+        title = { Text(req.title) },
+        text = {
+            if (cat.isEmpty) Text("Qui non c'è niente da scegliere.") else Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text(req.intro, style = MaterialTheme.typography.bodyMedium)
+                Check("Seleziona tutto", everything) { on ->
+                    favorites = on && cat.favorites > 0; saved = on && cat.saved > 0; taste = on && cat.hasTaste; sources = on && cat.sources > 0
+                    playlists.clear(); imports.clear()
+                    if (on) { playlists.addAll(cat.playlists.map { it.id }); imports.addAll(cat.imports.map { it.id }) }
+                }
+                if (cat.favorites > 0) Check("Brani preferiti (${cat.favorites})", favorites) { favorites = it }
+                if (cat.saved > 0) Check("Salvati: album, artisti e playlist (${cat.saved})", saved) { saved = it }
+                if (cat.hasTaste) Check("Gusti e cronologia (non mi piace, ascolti, cronologia, generi e artisti preferiti)", taste) { taste = it }
+                if (cat.sources > 0) Check("Sorgenti cambiate (${cat.sources})", sources) { sources = it }
+                if (cat.playlists.isNotEmpty()) {
+                    Text("Le tue playlist", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    for (p in cat.playlists) Check("${p.label} (${p.count})", p.id in playlists) { if (it) playlists.add(p.id) else playlists.remove(p.id) }
+                }
+                if (cat.imports.isNotEmpty()) {
+                    Text("Playlist importate", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    for (p in cat.imports) Check("${p.label} (${p.count})", p.id in imports) { if (it) imports.add(p.id) else imports.remove(p.id) }
+                }
+                if (req.askMode) {
+                    Text("Con quello che hai già", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth().clickable { replace = false }, verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(!replace, { replace = false }); Text("Tieni quello che ho già e aggiungi")
+                    }
+                    Row(Modifier.fillMaxWidth().clickable { replace = true }, verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(replace, { replace = true }); Text("Sostituisci quello che ho con questo")
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { req.onPick(selection, replace) }, enabled = !cat.isEmpty && !selection.isEmpty) { Text(req.ok) } },
+        dismissButton = { TextButton(onClick = req.onCancel) { Text("Annulla") } },
     )
 }

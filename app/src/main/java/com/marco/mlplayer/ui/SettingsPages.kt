@@ -238,7 +238,8 @@ internal fun TransferDialog(env: AppEnv, onDismiss: () -> Unit) {
         text = {
             androidx.compose.material3.Text(
                 "Il file contiene libreria, preferiti, gusti, playlist importate, sorgenti cambiate e impostazioni. " +
-                    "I brani scaricati non ci sono: si ritrovano scegliendo la stessa cartella dei download."
+                    "I brani scaricati non ci sono: si ritrovano scegliendo la stessa cartella dei download.\n\n" +
+                    "Con «A scelta» passi solo quello che vuoi: i preferiti, una playlist, i gusti… e decidi se tenere quello che hai già."
             )
         },
         confirmButton = {
@@ -247,8 +248,16 @@ internal fun TransferDialog(env: AppEnv, onDismiss: () -> Unit) {
             }
         },
         dismissButton = {
-            androidx.compose.material3.TextButton(onClick = { onDismiss(); env.actions?.importData() }) {
-                androidx.compose.material3.Text("Importa")
+            androidx.compose.foundation.layout.Row {
+                androidx.compose.material3.TextButton(onClick = { onDismiss(); env.actions?.importData() }) {
+                    androidx.compose.material3.Text("Importa")
+                }
+                androidx.compose.material3.TextButton(onClick = { onDismiss(); env.actions?.exportSelected() }) {
+                    androidx.compose.material3.Text("Esporta a scelta")
+                }
+                androidx.compose.material3.TextButton(onClick = { onDismiss(); env.actions?.importSelected() }) {
+                    androidx.compose.material3.Text("Importa a scelta")
+                }
             }
         },
     )

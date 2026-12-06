@@ -36,13 +36,20 @@ class MainActivity : ComponentActivity(), Actions {
             app.env.startScan(false)
         }
 
+    private var selectiveImport = false
+
     private val dataPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-            if (uri == null) return@registerForActivityResult
+            if (uri == null) { selectiveImport = false; return@registerForActivityResult }
             val app = application as MLPlayerApp
             app.appScope.launch {
                 val text = withContext(Dispatchers.IO) {
                     runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+                }
+                if (selectiveImport) {
+                    selectiveImport = false
+                    app.env.message = if (text == null) "File non leggibile" else com.marco.mlplayer.connect.Transfers.importText(app, text)
+                    return@launch
                 }
                 val msg = text?.let { withContext(Dispatchers.IO) { runCatching { com.marco.mlplayer.yt.DataTransfer.import(app, it) }.getOrNull() } }
                 if (msg == null) {
@@ -266,12 +273,23 @@ class MainActivity : ComponentActivity(), Actions {
         }
     }
 
-    override fun exportData() {
+    override fun exportData() = shareBackup(null)
+
+    override fun exportSelected() = shareBackup { app -> com.marco.mlplayer.connect.Transfers.exportText(app) }
+
+    override fun importSelected() {
+        selectiveImport = true
+        importData()
+    }
+
+    /** Crea il file di backup (tutto, o quello che [make] sceglie; null = annullato) e lo condivide. */
+    private fun shareBackup(make: (suspend (MLPlayerApp) -> String?)?) {
         val app = application as MLPlayerApp
         app.appScope.launch {
             try {
+                val text = if (make == null) withContext(Dispatchers.IO) { com.marco.mlplayer.yt.DataTransfer.export(app) } else make(app) ?: return@launch
                 val file = withContext(Dispatchers.IO) {
-                    java.io.File(cacheDir, com.marco.mlplayer.yt.DataTransfer.FILE).also { it.writeText(com.marco.mlplayer.yt.DataTransfer.export(app)) }
+                    java.io.File(cacheDir, com.marco.mlplayer.yt.DataTransfer.FILE).also { it.writeText(text) }
                 }
                 val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.files", file)
                 val send = Intent(Intent.ACTION_SEND).apply {
