@@ -189,6 +189,9 @@ class Settings(context: Context) {
     var favArtistsSynced by BoolPref(sp, "fav_artists_synced", false)
     /** Quando la coda sta per finire, accoda altri brani simili dalla radio di YouTube Music. */
     var infiniteRadio by BoolPref(sp, "infinite_radio", true)
+    /** Nasconde i brani più lunghi di questi minuti (0 = nessun limite). */
+    var maxTrackMin by IntPref(sp, "max_track_min", 0)
+    init { com.marco.mlplayer.yt.TrackFilter.minutes = { maxTrackMin } }
 
     // Playlist importate
     /** Controlla ogni tanto se le playlist importate sono cambiate sul servizio di origine. */

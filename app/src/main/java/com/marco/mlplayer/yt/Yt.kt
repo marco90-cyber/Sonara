@@ -127,7 +127,7 @@ object Yt {
         val ex = ServiceList.YouTube.getSearchExtractor(query, listOf(filter), "")
         var last = emptyList<Item>()
         collectPages(ex, maxPages) { items ->
-            last = items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toItem() }.distinctBy { it.videoId }
+            last = TrackFilter.limit(items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toItem() }.distinctBy { it.videoId })
             progress(last)
         }
         return last

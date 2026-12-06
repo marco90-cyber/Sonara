@@ -103,6 +103,16 @@ object YtApi {
 
     data class Shelf(val title: String, val cards: List<Card>)
 
+    /** Toglie dagli scaffali i brani troppo lunghi (filtro durata) e gli scaffali rimasti vuoti. */
+    private fun List<Shelf>.limited(): List<Shelf> {
+        val m = TrackFilter.minutes()
+        if (m <= 0) return this
+        return mapNotNull { sh ->
+            val c = sh.cards.filterNot { it.song?.let { s -> TrackFilter.hides(s.durationSec, m) } == true }
+            if (c.isEmpty() && sh.cards.isNotEmpty()) null else sh.copy(cards = c)
+        }
+    }
+
     /** Home di YouTube Music: gli scaffali di suggerimenti (personalizzati se c'è l'account). */
     fun home(): List<Shelf> {
         val out = ArrayList<Shelf>()
@@ -113,7 +123,7 @@ object YtApi {
             json = browse(null, next)
         }
         AppLog.i(TAG, "Home: ${out.size} scaffali")
-        return out.distinctBy { it.title }
+        return out.distinctBy { it.title }.limited()
     }
 
     private fun parseShelf(sh: JSONObject): Shelf? {
@@ -180,7 +190,7 @@ object YtApi {
         }
         val shelves = collect(json, "musicCarouselShelfRenderer").mapNotNull { parseShelf(it) }.distinctBy { it.title }
         AppLog.i(TAG, "Home ${params ?: "base"}: ${chips.size} filtri, ${shelves.size} scaffali")
-        return chips.distinctBy { it.title } to shelves
+        return chips.distinctBy { it.title } to shelves.limited()
     }
 
     /** Generi e atmosfere. Le voci hanno id «cat:<browseId>|<params>» e si aprono con [category]. */
@@ -241,7 +251,7 @@ object YtApi {
             out.add(Yt.Item(id, title, artist, parseDuration(dur), thumbOf(o.optJSONObject("thumbnail"))))
         }
         AppLog.i(TAG, "Radio da $videoId: ${out.size} brani")
-        return out
+        return TrackFilter.limit(out)
     }
 
     private fun nextToken(json: JSONObject): String? =

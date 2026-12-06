@@ -129,11 +129,11 @@ fun LibraryPage(env: AppEnv) {
             DownloadsSection(env)
             return@Column
         }
-        val items = when (LibUi.page) {
+        val items = com.marco.mlplayer.yt.TrackFilter.limit(when (LibUi.page) {
             0 -> store.favorites
             4 -> YtDownloads.entries.map { it.item }
             else -> store.history
-        }
+        })
         if (items.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -557,7 +557,7 @@ private fun PlaylistsSection(env: AppEnv) {
                     Text("Playlist vuota: usa «Aggiungi a una playlist» nel menu ⋮ di un brano", color = cs.onSurfaceVariant, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center)
                 }
             } else {
-                TrackList(env, open.items, onRemove = { st.removeFromPlaylist(open.id, it.videoId) })
+                TrackList(env, com.marco.mlplayer.yt.TrackFilter.limit(open.items), onRemove = { st.removeFromPlaylist(open.id, it.videoId) })
             }
         }
         if (renaming) androidx.compose.material3.AlertDialog(

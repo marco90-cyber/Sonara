@@ -413,10 +413,10 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
 
     val shelves = HomeUi.shelves
     val imported = env.app.ytImports.all
-    val recent = env.app.ytStore.history.take(15)
+    val recent = com.marco.mlplayer.yt.TrackFilter.limit(env.app.ytStore.history).take(15)
     val past = env.app.ytStore.searches.take(8)
     val forgotten = remember(env.app.ytStore.favorites, env.app.ytStore.plays) {
-        YtTaste.forgottenFavorites(env.app.ytStore.favorites, env.app.ytStore.plays, 15)
+        YtTaste.forgottenFavorites(com.marco.mlplayer.yt.TrackFilter.limit(env.app.ytStore.favorites), env.app.ytStore.plays, 15)
     }
     when {
         shelves == null && HomeUi.loading && recent.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }

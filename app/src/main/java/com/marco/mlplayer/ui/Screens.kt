@@ -249,6 +249,14 @@ fun AppEnv.playbackScreen(): MenuScreen = MenuScreen("Riproduzione") {
             "Radio infinita", settings.infiniteRadio,
             sub = "Quando la coda sta finendo, accoda brani simili da YouTube Music (non con Casuale o Ripeti)"
         ) { settings.infiniteRadio = it },
+        MenuItem(
+            "Nascondi brani lunghi",
+            value = settings.maxTrackMin.let { if (it <= 0) "Nessun limite" else "oltre $it min" },
+        ) {
+            val opts = listOf(0, 5, 10, 15, 20, 30)
+            val i = opts.indexOf(settings.maxTrackMin)
+            settings.maxTrackMin = opts[(i + 1) % opts.size]
+        },
         MenuItem("Equalizzatore", chevron = true) { tab = Tab.Eq },
     )
 }
