@@ -27,7 +27,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Un PC abbinato; [syncId] è l'ultima sincronizzazione conclusa con lui. */
-data class PairedPc(val id: String, val name: String, val host: String, val port: Int, val token: String, val syncId: String = "")
+data class PairedPc(val id: String, val name: String, val host: String, val port: Int, val token: String, val syncId: String = "", val renamed: Boolean = false)
 
 /** Cosa sta facendo il lettore del PC; [at] è quando è arrivata la notizia (orologio del telefono). */
 data class RemoteState(
@@ -88,7 +88,7 @@ object Connect {
             val list = JSONArray(p.getString("paired", "[]"))
             (0 until list.length()).map { i ->
                 val o = list.getJSONObject(i)
-                PairedPc(o.getString("id"), o.optString("name", "PC"), o.optString("host"), o.optInt("port", ConnectClient.DEFAULT_PORT), o.getString("token"), o.optString("sync"))
+                PairedPc(o.getString("id"), o.optString("name", "PC"), o.optString("host"), o.optInt("port", ConnectClient.DEFAULT_PORT), o.getString("token"), o.optString("sync"), o.optBoolean("renamed"))
             }
         }.getOrDefault(emptyList())
     }
@@ -96,7 +96,7 @@ object Connect {
     private fun store(list: List<PairedPc>) {
         paired = list
         val a = JSONArray()
-        list.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).put("host", it.host).put("port", it.port).put("token", it.token).put("sync", it.syncId)) }
+        list.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).put("host", it.host).put("port", it.port).put("token", it.token).put("sync", it.syncId).put("renamed", it.renamed)) }
         prefs?.edit()?.putString("paired", a.toString())?.apply()
     }
 
@@ -136,7 +136,8 @@ object Connect {
     /** Il router può aver cambiato l'indirizzo del PC: si tiene quello trovato adesso. */
     private fun follow(f: FoundPc) {
         val p = paired.firstOrNull { it.id == f.id } ?: return
-        if (p.host != f.host || p.port != f.port || p.name != f.name) update(p.copy(host = f.host, port = f.port, name = f.name))
+        val name = if (p.renamed) p.name else f.name
+        if (p.host != f.host || p.port != f.port || p.name != name) update(p.copy(host = f.host, port = f.port, name = name))
     }
 
     /** Un PC scritto a mano. */
@@ -171,6 +172,14 @@ object Connect {
         }
     }
 
+    /** Un nome tuo per il PC (vuoto = torna quello del PC). */
+    fun rename(pc: PairedPc, name: String) {
+        val n = name.trim()
+        val current = paired.firstOrNull { it.id == pc.id } ?: return
+        update(if (n.isEmpty()) current.copy(renamed = false) else current.copy(name = n, renamed = true))
+        if (n.isEmpty()) search()
+    }
+
     fun forget(pc: PairedPc) = launch {
         if (active?.id == pc.id) disconnect()
         store(paired.filter { it.id != pc.id })
@@ -203,7 +212,7 @@ object Connect {
         } catch (e: ConnectException) {
             if (e.status != 0) throw e
             val again = withContext(Dispatchers.IO) { ConnectClient.discover() }.firstOrNull { it.id == pc.id } ?: throw e
-            pc = pc.copy(host = again.host, port = again.port, name = again.name)
+            pc = pc.copy(host = again.host, port = again.port, name = if (pc.renamed) pc.name else again.name)
             update(pc)
             call(pc, "GET", "/state", timeoutMs = 4000)
         }

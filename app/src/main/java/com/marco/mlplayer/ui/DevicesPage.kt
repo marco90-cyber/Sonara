@@ -2,6 +2,7 @@ package com.marco.mlplayer.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +26,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -39,6 +41,8 @@ import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -134,6 +138,8 @@ fun DevicesPage(env: AppEnv) {
     var codeFor by remember { mutableStateOf<FoundPc?>(null) }
     var typing by remember { mutableStateOf(false) }
     var forget by remember { mutableStateOf<PairedPc?>(null) }
+    var rename by remember { mutableStateOf<PairedPc?>(null) }
+    var devicesOpen by remember { mutableStateOf(true) }
     var question by remember { mutableStateOf<Pair<String, CompletableDeferred<Boolean>>?>(null) }
     var result by remember { mutableStateOf<Pair<String, String>?>(null) }
 
@@ -164,22 +170,34 @@ fun DevicesPage(env: AppEnv) {
         }
         LazyColumn(Modifier.fillMaxSize()) {
             item {
+                Row(
+                    Modifier.fillMaxWidth().clickable { devicesOpen = !devicesOpen }.padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Dove suona la musica", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Icon(if (devicesOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, if (devicesOpen) "Chiudi" else "Apri")
+                }
+            }
+            if (devicesOpen) item {
                 DeviceRow(Icons.Filled.Smartphone, "Questo telefono", if (active == null) "La musica suona qui" else "Tocca per riportare qui la musica", active == null) {
                     if (Connect.active != null) Connect.bringHere()
                 }
             }
-            items(Connect.paired.size) { i ->
+            if (devicesOpen) items(Connect.paired.size) { i ->
                 val p = Connect.paired[i]
                 val on = active?.id == p.id
                 val seen = Connect.found.any { it.id == p.id }
                 DeviceRow(
                     Icons.Filled.Computer, p.name,
                     if (on) "Collegato" else if (seen) "Disponibile · tocca per collegarti" else "Abbinato · ${p.host}",
-                    on, onForget = { forget = p },
+                    on, menu = { close ->
+                        DropdownMenuItem(text = { Text("Rinomina") }, onClick = { close(); rename = p })
+                        DropdownMenuItem(text = { Text("Dimentica") }, onClick = { close(); forget = p })
+                    },
                 ) { if (!on && Connect.busy == null) Connect.connect(p) }
             }
             val news = Connect.found.filter { f -> Connect.paired.none { it.id == f.id } }
-            items(news.size) { i ->
+            if (devicesOpen) items(news.size) { i ->
                 val f = news[i]
                 DeviceRow(Icons.Filled.Computer, f.name, "Nuovo · tocca per abbinare", false) { codeFor = f }
             }
@@ -240,6 +258,12 @@ fun DevicesPage(env: AppEnv) {
         typing = false
         Connect.addAddress(text) { f -> val p = Connect.paired.firstOrNull { it.id == f.id }; if (p == null) codeFor = f else Connect.connect(p) }
     }
+    rename?.let { p ->
+        InputDialog(
+            "Rinomina il PC", "Il nome compare solo su questo telefono. Lascia vuoto per usare quello del PC.",
+            "Nome", KeyboardType.Text, "Salva", valid = { true }, onDismiss = { rename = null }, initial = p.name,
+        ) { rename = null; Connect.rename(p, it) }
+    }
     forget?.let { p ->
         Confirm("Dimenticare ${p.name}?", "Per ricollegarlo servirà un nuovo codice.", "Dimentica", { forget = null }) { forget = null; Connect.forget(p) }
     }
@@ -254,26 +278,35 @@ fun DevicesPage(env: AppEnv) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun DeviceRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, selected: Boolean,
-    onForget: (() -> Unit)? = null, onClick: () -> Unit,
+    menu: (@Composable (close: () -> Unit) -> Unit)? = null, onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(20.dp))
-            .background(if (selected) cs.primaryContainer else cs.surfaceContainer).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val fg = if (selected) cs.onPrimaryContainer else cs.onSurface
-        Icon(icon, null, tint = fg)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = fg, style = MaterialTheme.typography.titleSmall)
-            Text(sub, color = fg.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+    var open by remember { mutableStateOf(false) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(if (selected) cs.primaryContainer else cs.surfaceContainer)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = if (menu == null) null else ({ haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); open = true }),
+                ).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val fg = if (selected) cs.onPrimaryContainer else cs.onSurface
+            Icon(icon, null, tint = fg)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = fg, style = MaterialTheme.typography.titleSmall)
+                Text(sub, color = fg.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+            }
+            if (selected) Icon(Icons.Filled.Check, "Attivo", tint = fg)
         }
-        if (selected) Icon(Icons.Filled.Check, "Attivo", tint = fg)
-        if (onForget != null) IconButton(onClick = onForget) { Icon(Icons.Filled.Delete, "Dimentica", tint = fg.copy(alpha = 0.7f)) }
+        if (menu != null) DropdownMenu(expanded = open, onDismissRequest = { open = false }) { menu { open = false } }
     }
 }
 
@@ -328,9 +361,9 @@ private fun Player(env: AppEnv, s: RemoteState?) {
 @Composable
 private fun InputDialog(
     title: String, text: String, label: String, type: KeyboardType, ok: String,
-    valid: (String) -> Boolean, onDismiss: () -> Unit, onOk: (String) -> Unit,
+    valid: (String) -> Boolean, onDismiss: () -> Unit, initial: String = "", onOk: (String) -> Unit,
 ) {
-    var value by remember { mutableStateOf("") }
+    var value by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
