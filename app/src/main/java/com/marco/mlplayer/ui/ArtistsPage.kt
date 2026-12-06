@@ -18,6 +18,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -76,8 +81,14 @@ internal fun ArtistPicker(env: AppEnv) {
                     .getOrDefault(emptyList())
             }
         }
+        // niente raccolte travestite da artista: via i nomi che contengono il genere stesso o parole da playlist
+        val bad = genres.flatMap { g -> g.label.lowercase().split(' ', '/', '&', '-').filter { w -> w.length >= 4 } } +
+            listOf("best of", "playlist", "mix", "hits", "radio", "official", "compilation", "various", "top ")
         val mixed = ArrayList<Yt.Entry>()
-        for (i in 0 until (lists.maxOfOrNull { it.size } ?: 0)) for (l in lists) l.getOrNull(i)?.let { mixed.add(it) }
+        for (i in 0 until (lists.maxOfOrNull { it.size } ?: 0)) for (l in lists) l.getOrNull(i)?.let { e ->
+            val t = e.title.lowercase()
+            if (bad.none { b -> t.contains(b) }) mixed.add(e)
+        }
         suggested = mixed.distinctBy { it.browseId }.take(60)   // tanti: quando ne scegli uno, ne compaiono altri al suo posto
         loading = false
     }
@@ -104,6 +115,8 @@ internal fun ArtistPicker(env: AppEnv) {
         searching = false
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var seed by remember { mutableStateOf(0) }
+    val dismissed = s.dismissedArtists.split(',').filter { it.isNotBlank() }.toSet()
 
     val chosen = FavArtists.parse(s.favArtists)
     OutlinedTextField(
@@ -124,16 +137,30 @@ internal fun ArtistPicker(env: AppEnv) {
             val lists = chosenIds.reversed().mapNotNull { similar[it] }
             for (i in 0 until (lists.maxOfOrNull { it.size } ?: 0)) for (l in lists) l.getOrNull(i)?.let { out.add(it) }
         }
-        val shown = (found ?: (fromChosen + suggested)).filter { e -> chosen.none { it.browseId == e.browseId } }
-            .distinctBy { it.browseId }.take(30)
+        // con artisti scelti: solo i loro simili (i generi servono per partire); senza, quelli dei generi
+        val pool = if (found != null) found!! else if (fromChosen.isNotEmpty()) fromChosen else suggested
+        var shown = pool.filter { e -> chosen.none { it.browseId == e.browseId } && e.browseId !in dismissed }
+            .distinctBy { it.browseId }
+        if (found == null && seed > 0) shown = shown.shuffled(kotlin.random.Random(seed))
+        shown = shown.take(30)
         if (searching || (found == null && loading)) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else if (shown.isNotEmpty()) {
-            Text(
-                if (found != null) "Risultati" else if (fromChosen.isNotEmpty()) "Simili ai tuoi artisti e proposti per te" else "Proposti per te",
-                style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
-            )
-            ArtistGrid(env, shown)
+            androidx.compose.foundation.layout.Row(
+                Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    if (found != null) "Risultati" else if (fromChosen.isNotEmpty()) "Simili ai tuoi artisti" else "Proposti per te",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (found == null) TextButton(onClick = { seed = seed + 1 }) {
+                    Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp))
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                    Text("Aggiorna proposte")
+                }
+            }
+            ArtistGrid(env, shown, dismissable = found == null)
         } else if (found != null) {
             Text("Nessun artista trovato", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
         } else if (chosen.isEmpty()) {
@@ -147,8 +174,9 @@ internal fun ArtistPicker(env: AppEnv) {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun ArtistGrid(env: AppEnv, list: List<Yt.Entry>) {
+private fun ArtistGrid(env: AppEnv, list: List<Yt.Entry>, dismissable: Boolean = false) {
     val s = env.settings
     val cs = MaterialTheme.colorScheme
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -156,12 +184,15 @@ private fun ArtistGrid(env: AppEnv, list: List<Yt.Entry>) {
             val on = FavArtists.has(s.favArtists, e.browseId)
             Column(
                 Modifier.width(88.dp).clip(RoundedCornerShape(12.dp))
-                    .clickable {
-                        env.feedback.tapScreen()
-                        s.favArtists = FavArtists.toggle(s.favArtists, e)
-                        // un artista scelto si ritrova anche in Raccolta › Salvati
-                        if (FavArtists.has(s.favArtists, e.browseId)) env.app.ytStore.addSaved(e)
-                    },
+                    .combinedClickable(
+                        onLongClick = if (dismissable) ({ env.feedback.tapScreen(); s.dismissedArtists = s.dismissedArtists + "," + e.browseId }) else null,
+                        onClick = {
+                            env.feedback.tapScreen()
+                            s.favArtists = FavArtists.toggle(s.favArtists, e)
+                            // un artista scelto si ritrova anche in Raccolta › Salvati
+                            if (FavArtists.has(s.favArtists, e.browseId)) env.app.ytStore.addSaved(e)
+                        },
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(76.dp).clip(CircleShape).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
@@ -171,9 +202,14 @@ private fun ArtistGrid(env: AppEnv, list: List<Yt.Entry>) {
                         Icon(Icons.Filled.Check, null, tint = cs.onPrimary, modifier = Modifier.size(32.dp))
                     }
                 }
+                if (dismissable && !on) Box(
+                    Modifier.padding(top = 2.dp).size(22.dp).clip(CircleShape).background(cs.surfaceVariant)
+                        .clickable { env.feedback.tapScreen(); s.dismissedArtists = s.dismissedArtists + "," + e.browseId },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.Close, "Scarta", tint = cs.onSurfaceVariant, modifier = Modifier.size(14.dp)) }
                 Text(
                     e.title, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
+                    textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
