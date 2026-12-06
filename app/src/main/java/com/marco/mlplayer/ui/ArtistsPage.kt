@@ -173,7 +173,6 @@ internal fun ArtistPicker(env: AppEnv) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ArtistGrid(env: AppEnv, list: List<Yt.Entry>, dismissable: Boolean = false) {
