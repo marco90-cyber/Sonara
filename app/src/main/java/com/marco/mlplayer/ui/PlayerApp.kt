@@ -115,6 +115,11 @@ fun PlayerApp(env: AppEnv) {
             runCatching { env.lyrics.flushPending(env.engine.currentTrack?.uri) }
         }
 
+        // modifica di un altro profilo EQ: finisce uscendo dalla schermata EQ (la pagina AutoEQ ne fa parte)
+        LaunchedEffect(env.tab, env.overlay) {
+            val inEq = env.overlay == Overlay.AutoEq || (env.tab == Tab.Eq && env.overlay == Overlay.None)
+            if (!inEq) env.settings.applyDsp(env.settings.eqProfiles.stopEditing())
+        }
         LaunchedEffect(env.settings.keepScreenOn) {
             val w = activity?.window ?: return@LaunchedEffect
             if (env.settings.keepScreenOn) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

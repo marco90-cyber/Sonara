@@ -50,6 +50,6 @@ class DeviceEqSwitcher(
         val profiles = settings.eqProfiles
         if (route.key == profiles.activeKey) return
         AppLog.i("EQ", "Equalizzatore di: ${route.label}")
-        profiles.switchTo(route, settings.dsp)?.let { settings.dsp = it }
+        settings.applyDsp(profiles.switchTo(route, settings.dsp))
     }
 }

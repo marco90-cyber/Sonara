@@ -28,78 +28,185 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.marco.mlplayer.audio.DeviceEq
+import com.marco.mlplayer.audio.DspSettings
+import com.marco.mlplayer.audio.EqProfile
+import com.marco.mlplayer.audio.EqTarget
 import com.marco.mlplayer.ui.AppEnv
 
-/** Riga con l'uscita di cui si sta modificando l'equalizzatore; toccandola si apre l'elenco. */
+/** Riga con il dispositivo (o il profilo) che si sta modificando; toccandola si apre l'elenco. */
 @Composable
 internal fun DeviceProfileRow(env: AppEnv) {
     val profiles = env.settings.eqProfiles
     val active = profiles.active ?: return
+    val editing = profiles.editingTitle
     var open by remember { mutableStateOf(false) }
+    val assigned = profiles.custom(active.profile)
     Row(
         Modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Ml.panel)
+            .background(if (editing != null) Ml.primaryContainer else Ml.panel)
             .clickable { env.feedback.tapScreen(); open = true }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text("EQ di questo dispositivo", color = Ml.textDim, fontSize = 11.sp)
-            Text(active.title, color = Ml.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (editing != null) "Stai modificando (anteprima)" else "EQ di questo dispositivo", color = Ml.textDim, fontSize = 11.sp)
+            Text(
+                editing ?: (active.title + (assigned?.let { " · ${it.name}" } ?: "")),
+                color = Ml.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
-        Text("Profili", color = Ml.primary, fontSize = 13.sp)
+        if (editing != null) Pill("Fine", selected = true) { env.settings.applyDsp(profiles.stopEditing()) }
+        else Text("Profili", color = Ml.primary, fontSize = 13.sp)
     }
     if (open) DeviceProfilesDialog(env) { open = false }
 }
 
+/** Finestra aperta sopra l'elenco. */
+private sealed interface Ask {
+    object New : Ask
+    class Rename(val title: String, val apply: (String) -> Unit) : Ask
+    class Delete(val text: String, val apply: () -> Unit) : Ask
+    class Pick(val device: DeviceEq) : Ask
+}
+
+private fun summary(d: DspSettings) = if (d.master) d.eqLabel() else "DSP spento"
+
 @Composable
 private fun DeviceProfilesDialog(env: AppEnv, onDismiss: () -> Unit) {
-    val profiles = env.settings.eqProfiles
-    var renaming by remember { mutableStateOf<DeviceEq?>(null) }
-    var deleting by remember { mutableStateOf<DeviceEq?>(null) }
+    val st = env.settings
+    val profiles = st.eqProfiles
+    var ask by remember { mutableStateOf<Ask?>(null) }
+    fun edit(target: EqTarget) {
+        st.applyDsp(profiles.edit(target))
+        onDismiss()
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Ml.dialog, titleContentColor = Ml.text, textContentColor = Ml.text,
-        title = { Text("Profili dei dispositivi") },
+        title = { Text("Profili EQ") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                for (p in profiles.all.sortedByDescending { it.key == profiles.activeKey }) {
-                    val inUse = p.key == profiles.activeKey
-                    Column {
-                        Text(p.title, color = Ml.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            (if (inUse) "In uso · " else "") + (if (p.name.isNotBlank()) "${p.label} · " else "") +
-                                if (p.dsp.master) p.dsp.eqLabel() else "DSP spento",
-                            color = if (inUse) Ml.primary else Ml.textDim, fontSize = 12.sp,
-                        )
-                        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Pill("Rinomina", selected = false) { renaming = p }
-                            if (!inUse) {
-                                // copia sull'uscita in uso: diventa il suo equalizzatore
-                                Pill("Usa qui", selected = false, accent = true) { env.settings.updateDsp { p.dsp }; onDismiss() }
-                                Pill("Elimina", selected = false) { deleting = p }
-                            }
-                        }
-                    }
+                Section("Creati da te")
+                for (p in profiles.customs.sortedBy { it.name.lowercase() }) CustomItem(env, p, { edit(EqTarget(true, p.id)) }) { ask = it }
+                Pill("+ Nuovo profilo", selected = false, accent = true) { ask = Ask.New }
+                Section("Dispositivi")
+                for (d in profiles.devices.sortedByDescending { it.key == profiles.activeKey }) {
+                    DeviceItem(env, d, { edit(if (d.profile.isEmpty()) EqTarget(false, d.key) else EqTarget(true, d.profile)) }) { ask = it }
                 }
                 Text(
-                    "Ogni modifica resta sul dispositivo in uso. Un dispositivo nuovo parte dall'equalizzatore del momento.",
+                    "Ogni dispositivo usa il suo EQ o il profilo che gli assegni. Un profilo assegnato a più dispositivi si modifica per tutti.",
                     color = Ml.textDim, fontSize = 12.sp,
                 )
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } },
     )
-    renaming?.let { p ->
-        var name by remember(p.key) { mutableStateOf(p.title.take(40)) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
+    when (val a = ask) {
+        Ask.New -> NameDialog("Nuovo profilo", "", onDismiss = { ask = null }) { name ->
+            Text("Parte da:", color = Ml.textDim, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // si apre subito in modifica
+                Pill("EQ in uso", selected = false, accent = true) { ask = null; edit(EqTarget(true, profiles.create(name, st.dsp))) }
+                Pill("Piatto", selected = false, accent = true) { ask = null; edit(EqTarget(true, profiles.create(name, DspSettings(master = true)))) }
+            }
+        }
+        is Ask.Rename -> NameDialog("Rinomina", a.title, onDismiss = { ask = null }, onSave = { a.apply(it); ask = null })
+        is Ask.Delete -> AlertDialog(
+            onDismissRequest = { ask = null },
+            containerColor = Ml.dialog, titleContentColor = Ml.text, textContentColor = Ml.textDim,
+            title = { Text("Eliminare il profilo?") },
+            text = { Text(a.text) },
+            confirmButton = { TextButton(onClick = { a.apply(); ask = null }) { Text("Elimina") } },
+            dismissButton = { TextButton(onClick = { ask = null }) { Text("Annulla") } },
+        )
+        is Ask.Pick -> AlertDialog(
+            onDismissRequest = { ask = null },
             containerColor = Ml.dialog, titleContentColor = Ml.text, textContentColor = Ml.text,
-            title = { Text("Rinomina profilo") },
+            title = { Text("Profilo per ${a.device.title}") },
             text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for ((id, name) in listOf("" to "Il suo EQ") + profiles.customs.sortedBy { it.name.lowercase() }.map { it.id to it.name }) {
+                        Text(
+                            (if (a.device.profile == id) "● " else "○ ") + name,
+                            color = if (a.device.profile == id) Ml.primary else Ml.text, fontSize = 15.sp,
+                            modifier = Modifier.fillMaxWidth().clickable { st.applyDsp(profiles.assign(a.device.key, id)); ask = null }
+                                .padding(vertical = 10.dp),
+                        )
+                    }
+                    if (profiles.customs.isEmpty()) Text("Crea prima un profilo con «+ Nuovo profilo».", color = Ml.textDim, fontSize = 12.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { ask = null }) { Text("Chiudi") } },
+        )
+        null -> {}
+    }
+}
+
+@Composable
+private fun Section(title: String) = Text(title, color = Ml.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+
+@Composable
+private fun CustomItem(env: AppEnv, p: EqProfile, onEdit: () -> Unit, ask: (Ask) -> Unit) {
+    val profiles = env.settings.eqProfiles
+    val used = profiles.devices.count { it.profile == p.id }
+    Column {
+        Text(p.name, color = Ml.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            summary(p.dsp) + if (used == 1) " · su 1 dispositivo" else if (used > 1) " · su $used dispositivi" else "",
+            color = Ml.textDim, fontSize = 12.sp,
+        )
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("Modifica", selected = false, accent = true, onClick = onEdit)
+            Pill("Rinomina", selected = false) { ask(Ask.Rename(p.name) { profiles.renameCustom(p.id, it) }) }
+            Pill("Elimina", selected = false) {
+                ask(Ask.Delete("«${p.name}»: i dispositivi che lo usano tornano al proprio EQ.") { env.settings.applyDsp(profiles.deleteCustom(p.id)) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceItem(env: AppEnv, d: DeviceEq, onEdit: () -> Unit, ask: (Ask) -> Unit) {
+    val profiles = env.settings.eqProfiles
+    val inUse = d.key == profiles.activeKey
+    val assigned = profiles.custom(d.profile)
+    Column {
+        Text(d.title, color = Ml.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            (if (inUse) "In uso · " else "") + (if (d.name.isNotBlank()) "${d.label} · " else "") +
+                (assigned?.let { "Profilo «${it.name}»" } ?: summary(d.dsp)),
+            color = if (inUse) Ml.primary else Ml.textDim, fontSize = 12.sp,
+        )
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("Profilo", selected = false, accent = true) { ask(Ask.Pick(d)) }
+            Pill("Modifica", selected = false, onClick = onEdit)
+        }
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("Rinomina", selected = false) { ask(Ask.Rename(d.title) { profiles.rename(d.key, it) }) }
+            if (!inUse) Pill("Elimina", selected = false) {
+                ask(Ask.Delete("«${d.title}»: al prossimo collegamento ripartirà dall'equalizzatore del momento.") { env.settings.applyDsp(profiles.delete(d.key)) })
+            }
+        }
+    }
+}
+
+/** Finestra con il campo del nome: con [onSave] ha il tasto Salva, altrimenti le scelte sono in [extra]. */
+@Composable
+private fun NameDialog(
+    title: String, initial: String, onDismiss: () -> Unit, onSave: ((String) -> Unit)? = null,
+    extra: @Composable (String) -> Unit = {},
+) {
+    var name by remember { mutableStateOf(initial.take(40)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Ml.dialog, titleContentColor = Ml.text, textContentColor = Ml.text,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it.take(40) }, singleLine = true, label = { Text("Nome") },
                     colors = OutlinedTextFieldDefaults.colors(
@@ -107,19 +214,10 @@ private fun DeviceProfilesDialog(env: AppEnv, onDismiss: () -> Unit) {
                         unfocusedBorderColor = Ml.outlineVariant, focusedLabelColor = Ml.primary, unfocusedLabelColor = Ml.textDim, cursorColor = Ml.primary,
                     ),
                 )
-            },
-            confirmButton = { TextButton(onClick = { profiles.rename(p.key, name); renaming = null }) { Text("Salva") } },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Annulla") } },
-        )
-    }
-    deleting?.let { p ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            containerColor = Ml.dialog, titleContentColor = Ml.text, textContentColor = Ml.textDim,
-            title = { Text("Eliminare il profilo?") },
-            text = { Text("«${p.title}»: al prossimo collegamento ripartirà dall'equalizzatore del momento.") },
-            confirmButton = { TextButton(onClick = { profiles.delete(p.key); deleting = null }) { Text("Elimina") } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Annulla") } },
-        )
-    }
+                extra(name)
+            }
+        },
+        confirmButton = { if (onSave != null) TextButton(onClick = { onSave(name) }) { Text("Salva") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
+    )
 }

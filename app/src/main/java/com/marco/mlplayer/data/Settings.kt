@@ -261,7 +261,15 @@ class Settings(context: Context) {
     var onDspChanged: ((DspSettings) -> Unit)? = null
 
     /** Un equalizzatore per ogni uscita audio (vedi [com.marco.mlplayer.audio.DeviceEqSwitcher]). */
-    val eqProfiles = com.marco.mlplayer.audio.DeviceEqProfiles(sp)
+    val eqProfiles = com.marco.mlplayer.audio.DeviceEqProfiles(
+        { sp.getString(it, null) },
+        { k, v -> sp.edit().putString(k, v).apply() },
+    )
+
+    /** Applica l'equalizzatore indicato da [eqProfiles] (null = resta quello che c'è). */
+    fun applyDsp(v: DspSettings?) {
+        if (v != null && v != dspState) dsp = v
+    }
 
     var dsp: DspSettings
         get() = dspState

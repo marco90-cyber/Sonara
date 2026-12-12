@@ -54,7 +54,7 @@ Dal pulsante **Dispositivi** in alto nella Home comandi [Sonara per Windows](htt
 
 ### Lettore e audio
 - **Equalizzatore** a tre modi: grafico, **parametrico** (fino a 16 filtri) e **AutoEQ** con il database delle cuffie; preset salvabili e importabili.
-- **Un equalizzatore per ogni dispositivo**: altoparlante, cuffie a filo, ogni Bluetooth, ogni DAC USB e Android Auto hanno il loro; si cambia da solo, con elenco dei profili da rinominare, copiare o eliminare.
+- **Un equalizzatore per ogni dispositivo**: altoparlante, cuffie a filo, ogni Bluetooth, ogni DAC USB e Android Auto hanno il loro; si cambia da solo, più profili creati a mano da assegnare ai dispositivi, modificabili anche per quelli non collegati.
 - **Moduli DSP**: preamp, toni con frequenza e Q, bassi analogici, aria, stereo e surround, bilanciamento, crossfeed, loudness, chiarezza, blocco DC, saturazione morbida, headroom automatico, volume dinamico, **limiter look-ahead**, dissolvenze e **ReplayGain**.
 - **Uscita Hi-Res**: uscita adattiva (bit e kHz in base al DAC o alle casse), **USB esclusiva** con driver diretto al DAC, uscita diretta e modo **bit-perfect** senza DSP.
 - **VU meter** nel lettore e **analizzatore** con spettro, livelli, fase e PPM.
