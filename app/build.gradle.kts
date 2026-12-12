@@ -106,6 +106,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-session:$media3")
     implementation("androidx.media3:media3-common:$media3")
+    // sa se il telefono è collegato ad Android Auto (equalizzatore dedicato)
+    implementation("androidx.car.app:app:1.4.0")
     // decoder FFmpeg (ALAC, APE, WavPack, DSD e altri formati che Android non legge)
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.+")
     // Oboe / AAudio per l'uscita esclusiva MMAP

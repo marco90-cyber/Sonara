@@ -260,11 +260,15 @@ class Settings(context: Context) {
 
     var onDspChanged: ((DspSettings) -> Unit)? = null
 
+    /** Un equalizzatore per ogni uscita audio (vedi [com.marco.mlplayer.audio.DeviceEqSwitcher]). */
+    val eqProfiles = com.marco.mlplayer.audio.DeviceEqProfiles(sp)
+
     var dsp: DspSettings
         get() = dspState
         set(v) {
             dspState = v
             sp.edit().putString("dsp", v.toJson().toString()).apply()
+            eqProfiles.remember(v)
             onDspChanged?.invoke(v)
         }
 

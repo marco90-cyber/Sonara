@@ -85,12 +85,26 @@ class OutputMonitor(context: Context) {
     /** Chiamato quando cambia il tipo di uscita. */
     var onKindChanged: ((OutKind) -> Unit)? = null
 
+    /** Chiamato a ogni lettura dell'uscita (anche dal thread audio): serve all'EQ per dispositivo. */
+    @Volatile
+    var onRefreshed: (() -> Unit)? = null
+
     init {
         refresh()
         am.registerAudioDeviceCallback(object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = refresh()
-            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = refresh()
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = refreshTwice()
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = refreshTwice()
         }, null)
+    }
+
+    private val later = android.os.Handler(android.os.Looper.getMainLooper())
+    private val again = Runnable { refresh() }
+
+    /** Subito e di nuovo dopo 2,5 s: un dispositivo appena aggiunto può non essere ancora quello attivo. */
+    private fun refreshTwice() {
+        refresh()
+        later.removeCallbacks(again)
+        later.postDelayed(again, 2500)
     }
 
     fun refresh() {
@@ -130,6 +144,7 @@ class OutputMonitor(context: Context) {
         if (changed) onKindChanged?.invoke(newKind)
         name = dev?.productName?.toString().orEmpty()
         exact = ex
+        onRefreshed?.invoke()
     }
 
     private fun priority(k: OutKind) = when (k) {

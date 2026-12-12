@@ -52,6 +52,10 @@ class AudioEngine(
 
     val player: ExoPlayer
 
+    /** Cambia equalizzatore insieme all'uscita audio. */
+    lateinit var eqSwitcher: DeviceEqSwitcher
+        private set
+
     /** Player con le dissolvenze: lo usano i comandi dell'app e la sessione multimediale. */
     val controls: FadingPlayer
 
@@ -174,6 +178,25 @@ class AudioEngine(
                 if (cfg.replayGain != ReplayGain.OFF) planScans()
             }
         }
+        // ogni uscita ha il suo equalizzatore
+        eqSwitcher = DeviceEqSwitcher(app, settings, outputMonitor, outputs)
+        outputMonitor.onRefreshed = { eqSwitcher.check() }
+        // l'uscita si può cambiare anche dal pannello di Android: la ricontrollo mentre suona
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val watchRoute = object : Runnable {
+            override fun run() {
+                if (!player.isPlaying) return
+                outputMonitor.refresh()
+                main.postDelayed(this, 3000)
+            }
+        }
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                main.removeCallbacks(watchRoute)
+                if (isPlaying) main.post(watchRoute)
+            }
+        })
+
         // la loudness segue il volume del telefono
         outputMonitor.onKindChanged = { updateListenVolume() }
         updateListenVolume()

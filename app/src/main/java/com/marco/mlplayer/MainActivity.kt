@@ -204,6 +204,8 @@ class MainActivity : ComponentActivity(), Actions {
         val app = application as MLPlayerApp
         if (app.settings.usbExclusive) runCatching { app.engine.outputs.ensureUsbPermission() }
         app.env.permissionTick++
+        // tornando nell'app (per esempio dopo il permesso USB) l'uscita può essere un'altra
+        app.engine.outputMonitor.refresh()
     }
 
     override fun onDestroy() {

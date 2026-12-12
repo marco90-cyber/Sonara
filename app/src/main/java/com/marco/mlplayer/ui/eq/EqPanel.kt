@@ -157,6 +157,7 @@ fun EqPanel(env: AppEnv, appName: String, header: @Composable () -> Unit = {}) {
             }
             MlSwitch(s.master) { on -> env.feedback.tapScreen(); settings.updateDsp { it.copy(master = on) } }
         }
+        DeviceProfileRow(env)
         // curva fissata: resta sopra l'elenco; scorrendo si riduce a una striscia, toccandola torna grande
         val listState = rememberLazyListState()
         val pinned = settings.curvePinned
