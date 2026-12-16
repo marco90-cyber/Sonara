@@ -90,6 +90,17 @@ class AudioEngine(
         settings.adaptiveOutput = on
     }
 
+    /** AutoMix e le uscite dirette (o la ripetizione del brano) si escludono: accenderlo le spegne. */
+    fun setAutoMix(on: Boolean) {
+        if (on) {
+            if (settings.directOutput) outputs.setDirectOutput(false)
+            if (settings.usbExclusive) { settings.usbExclusive = false; outputs.usb.setWanted(false) }
+            if (settings.bitPerfect) { settings.bitPerfect = false; outputs.usbBitPerfect.setEnabled(false) }
+            if (player.repeatMode == Player.REPEAT_MODE_ONE) player.repeatMode = Player.REPEAT_MODE_OFF
+        }
+        settings.autoMix = on
+    }
+
     private var queue: List<Track> = emptyList()
 
     /** Brani della coda attuale, nell'ordine in cui sono stati messi (per la schermata Coda). */
@@ -279,6 +290,7 @@ class AudioEngine(
                     else -> 0
                 }
                 repeatMode = v
+                if (mode == Player.REPEAT_MODE_ONE) settings.autoMix = false
                 settings.repeatMode = v
             }
 

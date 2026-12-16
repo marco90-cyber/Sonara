@@ -44,6 +44,7 @@ class DirectOutputs(context: Context, private val settings: Settings) {
     /** Uscita diretta sulle uscite del telefono (AudioTrack DIRECT o AAudio esclusiva); vale dal prossimo brano. */
     fun setDirectOutput(on: Boolean) {
         settings.directOutput = on
+        if (on) settings.autoMix = false
         AppLog.i("Uscita", "Uscita diretta ${if (on) "attivata" else "disattivata"} (vale dal prossimo brano)")
     }
 

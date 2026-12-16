@@ -247,8 +247,8 @@ fun AppEnv.playbackScreen(): MenuScreen = MenuScreen("Riproduzione") {
         ) { engine.outputs.setDirectOutput(it) },
         toggleItem(
             "AutoMix", settings.autoMix,
-            sub = "I brani si sovrappongono, a ritmo se i tempi sono vicini · non con Uscita diretta, USB esclusiva, bit-perfect o ripetizione del brano"
-        ) { settings.autoMix = it },
+            sub = "I brani si sovrappongono, a ritmo se i tempi sono vicini · attivandolo si spengono Uscita diretta, USB esclusiva, bit-perfect e ripetizione del brano, e viceversa"
+        ) { engine.setAutoMix(it) },
         toggleItem(
             "Radio infinita", settings.infiniteRadio,
             sub = "Quando la coda sta finendo, accoda brani simili da YouTube Music (non con Casuale o Ripeti)"
