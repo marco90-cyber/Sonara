@@ -37,7 +37,22 @@ class ProcessingAudioSink(
     private val monitor: OutputMonitor,
     private val outputs: DirectOutputs,
     private val adaptive: () -> Boolean,
+    /** True con AutoMix acceso: serve l'uscita float per il suo equalizzatore. */
+    private val mixing: () -> Boolean,
 ) : ForwardingAudioSink(sink) {
+
+    /** Equalizzatore, colpi di cassa e livello usati da AutoMix (da LastWave). */
+    val autoMixTaps = com.marco.mlplayer.automix.engine.DeckTaps()
+
+    /** True se il suono passa da qui in float: solo allora le prese di AutoMix lavorano. */
+    val tapsAvailable: Boolean get() = active && route == Route.Android && outFloat
+
+    private var streamOffsetUs = 0L
+
+    override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
+        streamOffsetUs = outputStreamOffsetUs
+        super.setOutputStreamOffsetUs(outputStreamOffsetUs)
+    }
 
     private var active = false
     private var pending: ByteBuffer? = null
@@ -92,7 +107,7 @@ class ProcessingAudioSink(
                     // uscita adattiva: frequenza e profondità richieste dal dispositivo collegato
                     plan = if (adaptive()) monitor.plan(inputFormat.sampleRate) else null
                     processor.targetRate = if (plan != null && plan.rate != inputFormat.sampleRate) plan.rate else 0
-                    processor.outputBits = plan?.bits ?: 32
+                    processor.outputBits = if (mixing()) 32 else plan?.bits ?: 32
                 }
                 else -> {
                     processor.targetRate = 0
@@ -234,6 +249,14 @@ class ProcessingAudioSink(
             pendingPts = presentationTimeUs
             pendingCount = encodedAccessUnitCount
             pendingScaled = false
+            val ready = pending!!
+            if (tapsAvailable && ready.hasRemaining()) {
+                val mediaUs = presentationTimeUs - streamOffsetUs
+                // prima dell'equalizzatore: anche un brano entrato senza bassi mostra i colpi di cassa
+                autoMixTaps.kicks.process(ready, outChannels, outRate, mediaUs)
+                autoMixTaps.eq.process(ready, outChannels, outRate, mediaUs)
+                autoMixTaps.level.process(ready, outChannels, outRate)
+            }
         }
         val out = pending!!
         if (out.hasRemaining()) {
@@ -374,6 +397,8 @@ class ProcessingAudioSink(
     }
 
     override fun flush() {
+        autoMixTaps.eq.resetFilter()
+        autoMixTaps.kicks.reset()
         pending = null
         eosQueued = false
         needStart = true

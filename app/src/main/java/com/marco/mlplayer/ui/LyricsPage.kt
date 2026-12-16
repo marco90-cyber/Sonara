@@ -349,7 +349,7 @@ private fun SyncedLyrics(env: AppEnv, t: Track, lines: List<LLine>) {
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             env.feedback.tapScreen()
-                            if (line.start >= 0) e.player.seekTo((line.start - offset).coerceAtLeast(0))
+                            if (line.start >= 0) e.seekTo((line.start - offset).coerceAtLeast(0))
                             userScrollAt = 0
                         }
                         .padding(vertical = 4.dp)

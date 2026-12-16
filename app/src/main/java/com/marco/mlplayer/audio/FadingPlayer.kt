@@ -2,6 +2,7 @@ package com.marco.mlplayer.audio
 
 import android.os.Handler
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlin.math.PI
@@ -26,12 +27,14 @@ class FadingPlayer(
     private val handler = Handler(exo.applicationLooper)
     private var fade = 1f
     private var job: Runnable? = null
-    private var mix = 1f
 
-    /** Volume del brano durante un passaggio di AutoMix (1 = pieno). */
-    fun setMixGain(gain: Float) {
-        mix = gain
-        refreshVolume()
+    /** Chiamata prima di un salto o di una coda nuova: AutoMix chiude il passaggio in corso. */
+    var onUserSeek: () -> Unit = {}
+
+    /** Ferma la dissolvenza senza toccare il volume (quando questo player diventa o smette di essere quello attivo). */
+    fun resetFade() {
+        cancel()
+        fade = 1f
     }
 
     /** True mentre un nostro play() sta avviando il player (la dissolvenza la gestiamo noi). */
@@ -57,7 +60,7 @@ class FadingPlayer(
 
     /** Riapplica il volume (dopo un cambio del volume dell'app). */
     fun refreshVolume() {
-        exo.volume = (baseVolume() * fade * mix).coerceIn(0f, 1f)
+        exo.volume = (baseVolume() * fade).coerceIn(0f, 1f)
     }
 
     private fun cancel() {
@@ -145,7 +148,18 @@ class FadingPlayer(
         if (playWhenReady) play() else pause()
     }
 
+    override fun setMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long) {
+        onUserSeek()
+        super.setMediaItems(mediaItems, startIndex, startPositionMs)
+    }
+
+    override fun setMediaItems(mediaItems: MutableList<MediaItem>, resetPosition: Boolean) {
+        onUserSeek()
+        super.setMediaItems(mediaItems, resetPosition)
+    }
+
     private fun fadedSeek(action: () -> Unit) {
+        onUserSeek()
         if (!enabled() || !exo.isPlaying) {
             if (!enabled()) direct()
             action()

@@ -9,6 +9,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
+import androidx.media3.datasource.DataSpec
+import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
+import com.marco.mlplayer.automix.PlayableTrack
+import com.marco.mlplayer.automix.analysis.AcousticSignatureExtractor
+import com.marco.mlplayer.automix.analysis.AnalysisInput
+import com.marco.mlplayer.automix.analysis.VocalSpan
+import com.marco.mlplayer.automix.api.AutoMixPreferences
+import com.marco.mlplayer.automix.engine.DualDeckTransportCoordinator
+import com.marco.mlplayer.lyrics.LyricsProvider
+import com.marco.mlplayer.lyrics.LyricsQuery
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -43,21 +53,44 @@ class AudioEngine(
     private val library: Library,
 ) {
     val analyzer = Analyzer()
-    val eqProcessor = EqAudioProcessor(analyzer)
+    /** Un lettore completo: AutoMix ne usa due e li scambia a metà passaggio. */
+    private class Deck(
+        val player: ExoPlayer,
+        val processor: EqAudioProcessor,
+        val sink: ProcessingAudioSink,
+        val controls: FadingPlayer,
+    )
+
+    private lateinit var active: Deck
+    private var standby: Deck? = null
+    /** Il deck che sta sfumando dopo il passaggio di consegne. */
+    private var fading: Deck? = null
+
+    val eqProcessor: EqAudioProcessor get() = active.processor
 
     val outputMonitor = OutputMonitor(app)
 
     /** Uscite dirette (USB esclusiva, AudioTrack DIRECT, AAudio) e percorso del segnale. */
     val outputs = com.marco.mlplayer.audio.direct.DirectOutputs(app, settings)
 
-    val player: ExoPlayer
+    val player: ExoPlayer get() = active.player
 
     /** Cambia equalizzatore insieme all'uscita audio. */
     lateinit var eqSwitcher: DeviceEqSwitcher
         private set
 
     /** Player con le dissolvenze: lo usano i comandi dell'app e la sessione multimediale. */
-    val controls: FadingPlayer
+    val controls: FadingPlayer get() = active.controls
+
+    /** La sessione multimediale si sposta sul nuovo player quando AutoMix li scambia. */
+    var onControlsChanged: ((Player) -> Unit)? = null
+
+    private val playerListeners = ArrayList<Player.Listener>()
+
+    private fun listen(l: Player.Listener) {
+        playerListeners.add(l)
+        player.addListener(l)
+    }
 
     var currentTrack by mutableStateOf<Track?>(null)
         private set
@@ -99,9 +132,230 @@ class AudioEngine(
             if (player.repeatMode == Player.REPEAT_MODE_ONE) player.repeatMode = Player.REPEAT_MODE_OFF
         }
         settings.autoMix = on
+        syncAutoMix()
     }
 
     private var queue: List<Track> = emptyList()
+
+    // ------------------------------------------------------------------ deck
+
+    private fun createDeck(primary: Boolean): Deck {
+        val processor = EqAudioProcessor(analyzer)
+        processor.metering = primary
+        processor.setSettings(settings.dsp)
+        lateinit var sink: ProcessingAudioSink
+        val factory = object : DefaultRenderersFactory(app) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink {
+                val inner = DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(true)
+                    // con l'uscita float il cambio di tempo di AutoMix passa dall'AudioTrack
+                    .setEnableAudioTrackPlaybackParams(true)
+                    .build()
+                // Il DSP gira prima del sink: il sink di Media3 salta i processori per il PCM 24/32 bit.
+                return ProcessingAudioSink(inner, processor, outputMonitor, outputs, { settings.adaptiveOutput }) { settings.autoMix }
+                    .also { sink = it }
+            }
+        }
+        // FFmpeg (Jellyfin) solo per i formati che Android non sa decodificare (ALAC, APE, WavPack, DSD...)
+        factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        val exo = ExoPlayer.Builder(app, factory)
+            // i brani "yt:<id>" vengono risolti in un link audio solo all'apertura del flusso
+            .setMediaSourceFactory(DefaultMediaSourceFactory(YtDataSource.factory(app, settings.cacheMb)))
+            // il brano parte con 1 s di audio già pronto (di solito 2,5 s); il buffer può arrivare a 60 s
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 60_000, 1_000, 3_000).build())
+            // il focus audio e lo scollegamento delle cuffie li gestisce solo il deck attivo
+            .setAudioAttributes(mediaAttributes, primary)
+            .setHandleAudioBecomingNoisy(primary)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        exo.addAnalyticsListener(trackListener)
+        val fader = FadingPlayer(exo, { settings.dsp.fades }) { settings.volume }
+        if (primary) fader.refreshVolume() else exo.volume = 0f
+        fader.onUserSeek = { coordinator.endTransition() }
+        // il player costruisce il sink subito: serve per le prese di AutoMix
+        return Deck(exo, processor, sink, fader)
+    }
+
+    private val mediaAttributes: AudioAttributes
+        get() = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+    private val trackListener: AnalyticsListener by lazy {
+        object : AnalyticsListener {
+            override fun onAudioTrackInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                audioTrackConfig: AudioSink.AudioTrackConfig,
+            ) {
+                trackSampleRate = audioTrackConfig.sampleRate
+                trackEncoding = when (audioTrackConfig.encoding) {
+                    C.ENCODING_PCM_16BIT -> "PCM 16 bit"
+                    C.ENCODING_PCM_24BIT -> "PCM 24 bit"
+                    C.ENCODING_PCM_32BIT -> "PCM 32 bit"
+                    C.ENCODING_PCM_FLOAT -> "PCM float 32 bit"
+                    else -> "codifica ${audioTrackConfig.encoding}"
+                }
+                trackOffload = audioTrackConfig.offload
+                AppLog.i("Audio", "AudioTrack aperto: $trackSampleRate Hz, $trackEncoding, offload=$trackOffload")
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ AutoMix (motore di LastWave)
+
+    private val autoMixPrefs = AutoMixPreferences()
+    private val coordinator: DualDeckTransportCoordinator by lazy {
+        DualDeckTransportCoordinator(autoMixPrefs, AcousticSignatureExtractor(app, ::vocalSpans)).also { c ->
+            c.onPerformDeckSwap = { _, incoming -> swapDecks(incoming) }
+            c.onTransitionComplete = {
+                fading?.player?.run { stop(); clearMediaItems() }
+                fading = null
+            }
+            c.analysisInput = { item ->
+                item.localConfiguration?.uri?.let {
+                    AnalysisInput(YtDataSource.factory(app, settings.cacheMb), DataSpec.Builder().setUri(it).build())
+                }
+            }
+            c.deckSink = { exo -> listOfNotNull(active, standby, fading).firstOrNull { it.player === exo }?.sink?.takeIf { it.tapsAvailable }?.autoMixTaps }
+        }
+    }
+
+    private fun syncAutoMix() {
+        autoMixPrefs.setAutoMixEnabled(settings.autoMix)
+        mixHandler.removeCallbacks(mixTick)
+        mixHandler.post(mixTick)
+    }
+
+    /** Le righe del testo sincronizzato: AutoMix evita di sovrapporre due voci. */
+    private suspend fun vocalSpans(t: PlayableTrack, durationMs: Long): List<VocalSpan>? {
+        val lyrics = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            LyricsProvider.Lrclib.fetch(LyricsQuery(t.title, t.artist, "", (durationMs / 1000).toInt()))
+        } ?: return null
+        if (!lyrics.synced) return null
+        val lines = lyrics.lines.filter { it.text.isNotBlank() && it.start >= 0 }.sortedBy { it.start }
+        return lines.mapIndexed { i, line ->
+            val length = (line.end - line.start).takeIf { it > 0L }
+                ?: lines.getOrNull(i + 1)?.let { (it.start - line.start).coerceIn(500L, 6_000L) }
+                ?: 3_500L
+            VocalSpan(line.start, line.start + length)
+        }
+    }
+
+    private val mixHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private val mixTick: Runnable = object : Runnable {
+        override fun run() {
+            val fine = mixStep()
+            if (player.isPlaying || coordinator.isBlending) mixHandler.postDelayed(this, if (fine) 60L else 500L)
+        }
+    }
+
+    /** Un giro di AutoMix: prepara il deck in attesa e passa la situazione al motore. True se serve un passo fitto. */
+    private fun mixStep(): Boolean {
+        autoMixPrefs.setAutoMixEnabled(settings.autoMix)
+        coordinator.setBaseVolume(settings.volume)
+        coordinator.updateHardwareBypassState(
+            settings.directOutput || settings.usbExclusive || settings.bitPerfect || Connect.active != null || player.pauseAtEndOfMediaItems
+        )
+        if (!settings.autoMix) {
+            if (!coordinator.isBlending) standby?.player?.run { if (mediaItemCount > 0) { stop(); clearMediaItems() } }
+            return false
+        }
+        val p = player
+        val nextIndex = p.nextMediaItemIndex
+        val nextItem = if (nextIndex != C.INDEX_UNSET && nextIndex < p.mediaItemCount) p.getMediaItemAt(nextIndex) else null
+        val duration = p.duration.takeIf { it > 0L } ?: 0L
+        val position = p.currentPosition.coerceAtLeast(0L)
+        if (!coordinator.isBlending && nextItem != null && duration > 0 && duration - position < ARM_LEAD_MS && p.repeatMode != Player.REPEAT_MODE_ONE) {
+            arm(nextIndex, nextItem)
+        }
+        coordinator.onTick(
+            DualDeckTransportCoordinator.Tick(
+                primary = p,
+                standby = standby?.player,
+                current = queue.getOrNull(p.currentMediaItemIndex)?.let(::playable),
+                currentItem = p.currentMediaItem,
+                next = queue.getOrNull(nextIndex)?.let(::playable),
+                nextItem = nextItem,
+                positionMs = position,
+                durationMs = duration,
+            )
+        )
+        return coordinator.needsFineTicks(position)
+    }
+
+    private fun playable(t: Track) = PlayableTrack(
+        title = t.title,
+        artist = t.artist,
+        artworkUrl = t.coverUrl,
+        videoId = Yt.itemOf(t)?.videoId,
+        durationMs = t.durationMs.takeIf { it > 0 },
+    )
+
+    /** Mette la coda sul deck in attesa, fermo sul brano successivo, così ha tempo di caricarlo. */
+    private fun arm(nextIndex: Int, nextItem: MediaItem) {
+        val deck = standby ?: createDeck(primary = false).also { standby = it }
+        val s = deck.player
+        if (s.mediaItemCount == player.mediaItemCount && s.currentMediaItemIndex == nextIndex &&
+            s.currentMediaItem?.mediaId == nextItem.mediaId && s.playbackState != Player.STATE_IDLE
+        ) return
+        s.volume = 0f
+        s.pause()
+        s.playbackParameters = player.playbackParameters
+        s.setMediaItems((0 until player.mediaItemCount).map(player::getMediaItemAt), nextIndex, 0L)
+        s.prepare()
+    }
+
+    /** Il deck entrante diventa quello attivo: interfaccia, notifica e Android Auto lo seguono. */
+    private fun swapDecks(incoming: ExoPlayer) {
+        val new = standby?.takeIf { it.player === incoming } ?: return
+        val old = active
+        val o = old.player
+        // stesso ordine di riproduzione, anche con «Casuale»
+        val order = ArrayList<Int>()
+        val timeline = o.currentTimeline
+        var i = timeline.getFirstWindowIndex(o.shuffleModeEnabled)
+        while (i != C.INDEX_UNSET) {
+            order.add(i)
+            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, o.shuffleModeEnabled)
+        }
+        if (order.size == incoming.mediaItemCount && order.isNotEmpty()) {
+            incoming.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
+        }
+        incoming.shuffleModeEnabled = o.shuffleModeEnabled
+        incoming.repeatMode = o.repeatMode
+        val playing = o.playWhenReady
+        playerListeners.forEach(o::removeListener)
+        old.controls.resetFade()
+        new.controls.resetFade()
+        old.processor.metering = false
+        new.processor.metering = true
+        new.processor.listenVolume = old.processor.listenVolume
+        o.repeatMode = Player.REPEAT_MODE_OFF
+        o.shuffleModeEnabled = false
+        o.setHandleAudioBecomingNoisy(false)
+        o.setAudioAttributes(mediaAttributes, false)
+        active = new
+        standby = old
+        fading = old
+        incoming.setAudioAttributes(mediaAttributes, true)
+        incoming.setHandleAudioBecomingNoisy(true)
+        if (playing) incoming.play() else incoming.pause()
+        playerListeners.forEach(incoming::addListener)
+        onControlsChanged?.invoke(new.controls)
+        // gli avvisi già passati sul nuovo player si ripetono a mano
+        val item = incoming.currentMediaItem
+        val tracks = incoming.currentTracks
+        playerListeners.forEach {
+            it.onMediaItemTransition(item, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+            it.onTracksChanged(tracks)
+            it.onIsPlayingChanged(incoming.isPlaying)
+        }
+    }
 
     /** Brani della coda attuale, nell'ordine in cui sono stati messi (per la schermata Coda). */
     val queueTracks: List<Track> get() = queue
@@ -121,37 +375,7 @@ class AudioEngine(
     private var controllerFuture: Any? = null
 
     init {
-        val factory = object : DefaultRenderersFactory(app) {
-            override fun buildAudioSink(
-                context: Context,
-                enableFloatOutput: Boolean,
-                enableAudioTrackPlaybackParams: Boolean,
-            ): AudioSink {
-                val inner = DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(true)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .build()
-                // Il DSP gira prima del sink: il sink di Media3 salta i processori per il PCM 24/32 bit.
-                return ProcessingAudioSink(inner, eqProcessor, outputMonitor, outputs) { settings.adaptiveOutput }
-            }
-        }
-        // FFmpeg (Jellyfin) solo per i formati che Android non sa decodificare (ALAC, APE, WavPack, DSD...)
-        factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-        player = ExoPlayer.Builder(app, factory)
-            // i brani "yt:<id>" vengono risolti in un link audio solo all'apertura del flusso
-            .setMediaSourceFactory(DefaultMediaSourceFactory(YtDataSource.factory(app, settings.cacheMb)))
-            // il brano parte con 1 s di audio già pronto (di solito 2,5 s); il buffer può arrivare a 60 s
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 60_000, 1_000, 3_000).build())
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                true
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
-            .build()
+        active = createDeck(primary = true)
 
         player.shuffleModeEnabled = settings.shuffle
         player.repeatMode = when (settings.repeatMode) {
@@ -159,32 +383,11 @@ class AudioEngine(
             2 -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
-        controls = FadingPlayer(player, { settings.dsp.fades }) { settings.volume }
-        controls.refreshVolume()
-        AutoMix(app, settings, player, controls)
-
-        player.addAnalyticsListener(object : AnalyticsListener {
-            override fun onAudioTrackInitialized(
-                eventTime: AnalyticsListener.EventTime,
-                audioTrackConfig: AudioSink.AudioTrackConfig,
-            ) {
-                trackSampleRate = audioTrackConfig.sampleRate
-                trackEncoding = when (audioTrackConfig.encoding) {
-                    C.ENCODING_PCM_16BIT -> "PCM 16 bit"
-                    C.ENCODING_PCM_24BIT -> "PCM 24 bit"
-                    C.ENCODING_PCM_32BIT -> "PCM 32 bit"
-                    C.ENCODING_PCM_FLOAT -> "PCM float 32 bit"
-                    else -> "codifica ${audioTrackConfig.encoding}"
-                }
-                trackOffload = audioTrackConfig.offload
-                AppLog.i("Audio", "AudioTrack aperto: $trackSampleRate Hz, $trackEncoding, offload=$trackOffload")
-            }
-        })
-
         eqProcessor.setSettings(settings.dsp)
         var lastRgMode = settings.dsp.replayGain
         settings.onDspChanged = { cfg ->
             eqProcessor.setSettings(cfg)
+            standby?.processor?.setSettings(cfg)
             if (cfg.replayGain != lastRgMode) {
                 lastRgMode = cfg.replayGain
                 if (cfg.replayGain != ReplayGain.OFF) planScans()
@@ -202,7 +405,7 @@ class AudioEngine(
                 main.postDelayed(this, 3000)
             }
         }
-        player.addListener(object : Player.Listener {
+        listen(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 main.removeCallbacks(watchRoute)
                 if (isPlaying) main.post(watchRoute)
@@ -219,7 +422,7 @@ class AudioEngine(
             }
         )
 
-        player.addListener(object : Player.Listener {
+        listen(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 AppLog.i("Audio", "playWhenReady=$playWhenReady, motivo=$reason (1=utente 2=perdita focus audio 3=scollegamento/noisy 4=remoto 5=fine brano)")
             }
@@ -335,6 +538,24 @@ class AudioEngine(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 AppLog.i("Audio", "Stato player: $playbackState (1=inattivo 2=buffering 3=pronto 4=finito)")
                 if (playbackState == Player.STATE_READY) { consecutiveErrors = 0; ytRetryFor = null }
+            }
+        })
+        listen(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) syncAutoMix()
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                coordinator.setTransportPaused(!playWhenReady)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                coordinator.endTransition()
+            }
+
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                coordinator.endTransition()
+                standby?.player?.clearMediaItems()
             }
         })
         AppLog.i(
@@ -468,14 +689,22 @@ class AudioEngine(
             return
         }
         val i = at.coerceIn(0, queue.size)
+        // in fondo alla coda il passaggio continua (vale per entrambi i deck); altrove si chiude
+        val append = i == queue.size
+        if (!append) coordinator.endTransition()
         queue = queue.toMutableList().apply { add(i, t) }
         player.addMediaItem(i, toMediaItem(t))
+        if (append && coordinator.isBlending) {
+            listOfNotNull(standby, fading).map { it.player }.distinct().filter { it !== player && it.mediaItemCount == i }
+                .forEach { it.addMediaItem(i, toMediaItem(t)) }
+        }
         updateCurrent()
         AppLog.i("Audio", "Aggiunto alla coda (#$i): ${t.title}")
     }
 
     /** Adotta una coda scelta da un controller esterno (Android Auto): il player la imposta da sé. */
     fun adoptQueue(tracks: List<Track>) {
+        coordinator.endTransition()
         scanCancel.set(true)
         scanCancel = java.util.concurrent.atomic.AtomicBoolean(false)
         scanQueued.clear()
@@ -531,6 +760,7 @@ class AudioEngine(
     }
 
     private fun startQueue(tracks: List<Track>, startIndex: Int, shuffle: Boolean, positionMs: Long, play: Boolean) {
+        coordinator.endTransition()
         scanCancel.set(true)            // annulla le analisi della coda precedente
         scanCancel = java.util.concurrent.atomic.AtomicBoolean(false)
         scanQueued.clear()
@@ -556,6 +786,7 @@ class AudioEngine(
      */
     fun replaceTracks(updated: Map<String, Track>, rewritten: Set<String>, restart: Boolean = false) {
         if (queue.isEmpty()) return
+        coordinator.endTransition()
         val reload = currentTrack?.uri?.let { it in rewritten } == true
         queue = queue.map { updated[it.uri] ?: it }
         for (i in 0 until minOf(queue.size, player.mediaItemCount)) {
@@ -581,6 +812,12 @@ class AudioEngine(
         if (index !in 0 until player.mediaItemCount) return
         controls.seekTo(index, 0L)
         if (!player.isPlaying) controls.play()
+    }
+
+    /** Salto a un punto preciso del brano (es. toccando una riga del testo). */
+    fun seekTo(positionMs: Long) {
+        coordinator.endTransition()
+        player.seekTo(positionMs)
     }
 
     /** Posizione di riproduzione in millisecondi (da leggere sul thread principale). */
@@ -639,6 +876,7 @@ class AudioEngine(
                 // stima: la scala di Android copre circa 60 dB
                 if (idx == 0) -60f else -60f * (1f - idx.toFloat() / max)
             }
+            standby?.processor?.listenVolume = if (db.isFinite()) Math.pow(10.0, db.coerceIn(-80f, 0f) / 20.0) else 1.0
             eqProcessor.listenVolume = if (db.isFinite()) Math.pow(10.0, db.coerceIn(-80f, 0f) / 20.0) else 1.0
         } catch (_: Throwable) {
             eqProcessor.listenVolume = 1.0
@@ -707,4 +945,9 @@ class AudioEngine(
         return true
     }
 
+
+    private companion object {
+        /** Da quanto prima della fine il deck in attesa carica il brano successivo. */
+        const val ARM_LEAD_MS = 100_000L
+    }
 }

@@ -1,5 +1,8 @@
 MLPlayer - avvisi di terze parti
 
+AutoMix (app/src/main/java/com/marco/mlplayer/automix e relativi test) è copiato da LastWave
+(https://github.com/Clash-Projects/LastWave-native, commit fcba20c), GPL-3.0, adattato a Sonara.
+
 Tryptify (https://github.com/tryptz/Tryptify) - GPL-3.0
   L'algoritmo del limiter look-ahead in app/src/main/cpp/mlplayer_dsp.h (massimo mobile con deque
   monotona, ritardo look-ahead, rilascio esponenziale) si ispira a LimiterProcessor

@@ -50,6 +50,9 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
     /** Frequenza di uscita se diversa da quella d'ingresso (ricampionamento), 0 = nessuno. */
     @Volatile var targetRate: Int = 0
 
+    /** False sul deck in attesa di AutoMix: VU meter e analizzatore seguono solo quello che suona. */
+    @Volatile var metering: Boolean = true
+
     /** Bit-perfect: il DSP resta in bypass qualunque sia l'impostazione (l'analizzatore continua a vedere l'audio). */
     @Volatile var forceBypass: Boolean = false
         set(value) {
@@ -114,7 +117,7 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
         dsp.configure(sampleRate, channels)
         outRate = if (targetRate > 0 && targetRate != sampleRate) targetRate else sampleRate
         dsp.setResample(if (outRate != sampleRate) outRate else 0)
-        analyzer.sampleRate = outRate
+        if (metering) analyzer.sampleRate = outRate
         info = DspInfo(sampleRate = sampleRate, channels = channels, inEncoding = encName(inEnc), outEncoding = encName(outEnc))
         firstBuffer = true
         AppLog.i("Audio", "DSP configurato: ${encName(inEnc)}, $sampleRate Hz, $channels can. -> ${encName(outEnc)}")
@@ -206,7 +209,10 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
         val outFrames = dsp.process(src, off, inEnc, frames, out, outEnc, bypass)
         out.position(outFrames * channels * outBps)
         out.flip()
-        if (analyzer.enabled) tap(out, outFrames)
+        if (metering && analyzer.enabled) {
+            analyzer.sampleRate = outRate
+            tap(out, outFrames)
+        }
         inputBuffer.position(inputBuffer.position() + inBytes)
     }
 

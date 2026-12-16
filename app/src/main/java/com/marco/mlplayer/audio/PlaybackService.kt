@@ -72,6 +72,7 @@ class PlaybackService : MediaLibraryService() {
         session = MediaLibrarySession.Builder(this, engine.controls, LibraryCallback())
             .setSessionActivity(openApp)
             .build()
+        engine.onControlsChanged = { session?.player = it }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -84,6 +85,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        app.engine.onControlsChanged = null
         session?.release()
         session = null
         io.shutdown()
