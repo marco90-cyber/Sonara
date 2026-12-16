@@ -150,6 +150,7 @@ class AudioEngine(
         }
         controls = FadingPlayer(player, { settings.dsp.fades }) { settings.volume }
         controls.refreshVolume()
+        AutoMix(app, settings, player, controls)
 
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioTrackInitialized(

@@ -131,7 +131,12 @@ class Settings(context: Context) {
     /** Sensibilità dell'analizzatore (offset di visualizzazione in dB, -24..+24) */
     var analyzerSens by IntPref(sp, "analyzer_sens", 0)
 
+    /** AutoMix: i brani si sovrappongono, a ritmo quando i tempi sono vicini. */
+    var autoMix by BoolPref(sp, "automix", false)
+
     // Testi
+    /** Animazione del testo: 0 = classico, 1 = Flow, 2 = Halo, 3 = Letter Motion. */
+    var lyricsStyle by IntPref(sp, "lyrics_style", 0)
     /** Dimensione del testo nella pagina Testo (0,7 .. 1,6). */
     var lyricsScale by FloatPref(sp, "lyrics_scale", 1f)
     var lyricsTranslate by BoolPref(sp, "lyrics_translate", false)

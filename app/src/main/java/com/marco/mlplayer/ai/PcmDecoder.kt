@@ -24,10 +24,20 @@ object PcmDecoder {
         fun toArray() = a.copyOf(n)
     }
 
-    fun decode(ctx: Context, uri: Uri?, file: File?, onProgress: (Int) -> Unit, cancelled: () -> Boolean): FloatArray {
+    fun decode(ctx: Context, uri: Uri?, file: File?, onProgress: (Int) -> Unit, cancelled: () -> Boolean): FloatArray =
+        read(ctx, uri, file, null, 0, 0, onProgress, cancelled)
+
+    /** Solo [lengthMs] millisecondi a partire da [startMs], anche da un indirizzo web (per AutoMix). */
+    fun decodeSegment(ctx: Context, uri: Uri, headers: Map<String, String>?, startMs: Long, lengthMs: Long): FloatArray =
+        read(ctx, uri, null, headers, startMs * 1000, lengthMs * 1000, {}, { false })
+
+    private fun read(
+        ctx: Context, uri: Uri?, file: File?, headers: Map<String, String>?, startUs: Long, lengthUs: Long,
+        onProgress: (Int) -> Unit, cancelled: () -> Boolean,
+    ): FloatArray {
         val ex = MediaExtractor()
         try {
-            if (file != null) ex.setDataSource(file.path) else ex.setDataSource(ctx, uri!!, null)
+            if (file != null) ex.setDataSource(file.path) else ex.setDataSource(ctx, uri!!, headers)
             var idx = -1
             var fmt: MediaFormat? = null
             for (i in 0 until ex.trackCount) {
@@ -38,7 +48,8 @@ object PcmDecoder {
             ex.selectTrack(idx)
             val mime = fmt.getString(MediaFormat.KEY_MIME)!!
             val durUs = if (fmt.containsKey(MediaFormat.KEY_DURATION)) fmt.getLong(MediaFormat.KEY_DURATION) else 0L
-            if (durUs > MAX_SECONDS * 1_000_000L) throw TooLong()
+            if (lengthUs == 0L && durUs > MAX_SECONDS * 1_000_000L) throw TooLong()
+            if (startUs > 0) ex.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
 
             val codec = MediaCodec.createDecoderByType(mime)
             codec.configure(fmt, null, null, 0)
@@ -83,7 +94,10 @@ object PcmDecoder {
                         o >= 0 -> {
                             val buf = codec.getOutputBuffer(o)!!
                             val sb = buf.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer()
-                            val frames = info.size / 2 / ch
+                            // prima dello spezzone si scarta, dopo si smette
+                            if (lengthUs > 0 && info.presentationTimeUs >= startUs + lengthUs) outDone = true
+                            val skip = outDone || lengthUs > 0 && info.presentationTimeUs < startUs
+                            val frames = if (skip) 0 else info.size / 2 / ch
                             for (f in 0 until frames) {
                                 var s = 0f
                                 for (c in 0 until ch) s += sb.get(f * ch + c)

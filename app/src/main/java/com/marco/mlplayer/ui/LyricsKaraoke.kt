@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -99,9 +100,94 @@ private fun wordLift(w: LWord, pos: Long): Float {
     return riseE * settleE
 }
 
+/** Nomi degli stili, nell'ordine di Settings.lyricsStyle. */
+internal val LYRIC_STYLES = listOf("Classico", "Flow", "Halo", "Letter Motion")
+
+/** Flow: la riga intera si riempie in modo continuo, senza salti tra le parole. */
+@Composable
+private fun FlowWords(line: LLine, now: Long, base: TextStyle, gap: androidx.compose.ui.unit.Dp, mod: Modifier) {
+    val grow = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { grow.animateTo(1f, tween(450)) }
+    FlowRow(mod.graphicsLayer { transformOrigin = TransformOrigin(0f, 0.5f); scaleX = 0.97f + 0.03f * grow.value; scaleY = scaleX }) {
+        for (w in line.words) {
+            val dur = (w.end - w.start).coerceAtLeast(1L)
+            val f = ((now - w.start).toFloat() / dur).coerceIn(0f, 1f)
+            val dim = Color.White.copy(alpha = 0.34f)
+            // bordo sfumato che scorre sulla parola
+            val edge = f * 1.35f
+            val brush = Brush.horizontalGradient(
+                0f to if (f > 0f) Color.White else dim,
+                (edge - 0.35f).coerceIn(0f, 1f) to if (f > 0f) Color.White else dim,
+                edge.coerceIn(0.001f, 1f) to if (f >= 1f) Color.White else dim,
+                1f to if (f >= 1f) Color.White else dim,
+            )
+            val txt = w.text.trimEnd()
+            Text(txt, style = base.copy(brush = brush), modifier = Modifier.padding(end = if (w.text.length > txt.length) gap else 0.dp))
+        }
+    }
+}
+
+/** Halo: la parola cantata si accende con un alone e si ingrandisce appena. */
+@Composable
+private fun HaloWords(line: LLine, now: Long, base: TextStyle, gap: androidx.compose.ui.unit.Dp, mod: Modifier) {
+    FlowRow(mod) {
+        for (w in line.words) {
+            val lift = wordLift(w, now)
+            val color = if (now >= w.start) Color.White else Color.White.copy(alpha = 0.34f)
+            val txt = w.text.trimEnd()
+            Text(
+                txt,
+                style = base.copy(color = color, shadow = if (lift > 0.02f) Shadow(Color.White.copy(alpha = 0.95f * lift), Offset.Zero, 8f + 34f * lift) else null),
+                modifier = Modifier
+                    .graphicsLayer { scaleX = 1f + 0.08f * lift; scaleY = scaleX }
+                    .padding(end = if (w.text.length > txt.length) gap else 0.dp),
+            )
+        }
+    }
+}
+
+/** Letter Motion: le lettere si alzano una dopo l'altra mentre la parola viene cantata. */
+@Composable
+private fun LetterWords(line: LLine, now: Long, base: TextStyle, gap: androidx.compose.ui.unit.Dp, liftPx: Float, mod: Modifier) {
+    FlowRow(mod) {
+        for (w in line.words) {
+            val txt = w.text.trimEnd()
+            val dur = (w.end - w.start).coerceAtLeast(1L)
+            // lettere intere anche con accenti composti ed emoji
+            val letters = remember(txt) { graphemes(txt) }
+            Row(Modifier.padding(end = if (w.text.length > txt.length) gap else 0.dp)) {
+                letters.forEachIndexed { i, ch ->
+                    val at = w.start + dur * i / letters.size.coerceAtLeast(1)
+                    val t = (now - at).toFloat() / 380f
+                    val wave = if (t <= 0f || t >= 1f) 0f else sin(t * PI).toFloat()
+                    Text(
+                        ch,
+                        style = base.copy(color = if (now >= at) Color.White else Color.White.copy(alpha = 0.34f)),
+                        modifier = Modifier.graphicsLayer { translationY = -wave * liftPx * 1.4f; scaleX = 1f + 0.12f * wave; scaleY = scaleX },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun graphemes(s: String): List<String> {
+    val it = java.text.BreakIterator.getCharacterInstance()
+    it.setText(s)
+    val out = ArrayList<String>()
+    var from = it.first()
+    var to = it.next()
+    while (to != java.text.BreakIterator.DONE) {
+        out.add(s.substring(from, to))
+        from = to
+        to = it.next()
+    }
+    return out
+}
+
 /** Una riga del testo sincronizzato: [dist] = distanza dalla riga attuale, [now] conta solo per quella attuale. */
 @Composable
-internal fun LyricRow(line: LLine, active: Boolean, dist: Int, now: Long, size: TextUnit) {
+internal fun LyricRow(line: LLine, active: Boolean, dist: Int, now: Long, size: TextUnit, style: Int = 0) {
     val a by animateFloatAsState(falloff(dist), tween(300), label = "rigaAlpha")
     val blurDp by animateFloatAsState(if (dist <= 1) 0f else ((dist - 1) * 1.6f).coerceAtMost(4.8f), tween(300), label = "rigaBlur")
     val glow = Shadow(Color.White.copy(alpha = 0.55f), Offset.Zero, 26f)
@@ -117,6 +203,10 @@ internal fun LyricRow(line: LLine, active: Boolean, dist: Int, now: Long, size: 
             val density = LocalDensity.current
             val liftPx = with(density) { 5.dp.toPx() }
             val gap = with(density) { (size * 0.27f).toDp() }
+            if (style == 1) FlowWords(line, now, base, gap, mod)
+            else if (style == 2) HaloWords(line, now, base, gap, mod)
+            else if (style == 3) LetterWords(line, now, base, gap, liftPx, mod)
+            else
             FlowRow(mod) {
                 for (w in line.words) {
                     val lift = wordLift(w, now)

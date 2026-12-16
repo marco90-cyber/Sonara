@@ -246,6 +246,10 @@ fun AppEnv.playbackScreen(): MenuScreen = MenuScreen("Riproduzione") {
             sub = "Senza DAC USB: AudioTrack 24 bit alla frequenza del brano su uscita DIRECT, o AAudio esclusiva · il ricampionamento resta a soxr · dal prossimo brano"
         ) { engine.outputs.setDirectOutput(it) },
         toggleItem(
+            "AutoMix", settings.autoMix,
+            sub = "I brani si sovrappongono, a ritmo se i tempi sono vicini · non con Uscita diretta, USB esclusiva, bit-perfect o ripetizione del brano"
+        ) { settings.autoMix = it },
+        toggleItem(
             "Radio infinita", settings.infiniteRadio,
             sub = "Quando la coda sta finendo, accoda brani simili da YouTube Music (non con Casuale o Ripeti)"
         ) { settings.infiniteRadio = it },

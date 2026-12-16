@@ -26,6 +26,13 @@ class FadingPlayer(
     private val handler = Handler(exo.applicationLooper)
     private var fade = 1f
     private var job: Runnable? = null
+    private var mix = 1f
+
+    /** Volume del brano durante un passaggio di AutoMix (1 = pieno). */
+    fun setMixGain(gain: Float) {
+        mix = gain
+        refreshVolume()
+    }
 
     /** True mentre un nostro play() sta avviando il player (la dissolvenza la gestiamo noi). */
     private var inOwnCall = false
@@ -50,7 +57,7 @@ class FadingPlayer(
 
     /** Riapplica il volume (dopo un cambio del volume dell'app). */
     fun refreshVolume() {
-        exo.volume = (baseVolume() * fade).coerceIn(0f, 1f)
+        exo.volume = (baseVolume() * fade * mix).coerceIn(0f, 1f)
     }
 
     private fun cancel() {

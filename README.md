@@ -41,6 +41,8 @@ Dal pulsante **Dispositivi** in alto nella Home comandi [Sonara per Windows](htt
 - Ricerca su YouTube Music con i filtri **Brani**, **Artisti**, **Album** e **Playlist**, e la scheda del primo risultato in evidenza.
 - **Home** con le ricerche recenti, i filtri di atmosfera (Relax, Energia…), **Radio per te**, gli ascoltati di recente, i suggerimenti dai tuoi ascolti (*Perché hai ascoltato…*, *Artisti per te*, *Preferiti da riascoltare*), la sezione **Importate**, **Generi e atmosfere**, nuove uscite, classifiche e i suggerimenti di YouTube Music. I gusti si calcolano sul telefono dagli ascolti (contati dopo 30 secondi), senza account.
 - Pagina di playlist, album e artista con copertina, **Riproduci**, **Casuale**, **Scarica** e segnalibro.
+- **AutoMix** (spento di default, in Impostazioni › Riproduzione): la fine di un brano si sovrappone all'inizio del successivo, a ritmo quando i tempi sono vicini (analisi dei battiti sul telefono).
+- **Testo animato** a scelta nelle opzioni del testo: Classico, Flow, Halo, Letter Motion.
 - **Radio** da un brano: parti da una canzone e lascia andare i consigli.
 - **Preferiti**, **cronologia** e **segnalibro** per salvare playlist, album e artisti nella Libreria.
 

@@ -355,7 +355,7 @@ private fun SyncedLyrics(env: AppEnv, t: Track, lines: List<LLine>) {
                         .padding(vertical = 4.dp)
                 ) {
                     // parole che si alzano mentre vengono cantate, righe lontane sfumate (stile LastWave)
-                    LyricRow(line, active, dist, if (active) now else 0L, (30 * scale).sp)
+                    LyricRow(line, active, dist, if (active) now else 0L, (30 * scale).sp, s.lyricsStyle)
                     store.romanization?.getOrNull(i)?.takeIf { it.isNotBlank() && s.lyricsRomanize }?.let {
                         Text(it, fontSize = (16 * scale).sp, fontStyle = FontStyle.Italic, color = cs.onSurfaceVariant.copy(alpha = if (active) 1f else 0.6f))
                     }
@@ -441,7 +441,7 @@ private fun LyricsTransport(env: AppEnv) {
 
 // ---------------------------------------------------------------- opzioni
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun LyricsOptionsSheet(
     env: AppEnv, t: Track,
@@ -474,6 +474,19 @@ private fun LyricsOptionsSheet(
                 MLNavRow("Genera il testo con AI", "Whisper, offline: ascolta il brano e scrive il testo", icon = Icons.Filled.AutoAwesome) { onAi() }
             }
             MLGroup {
+                Column(Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Animazione del testo", style = MaterialTheme.typography.bodyLarge)
+                    Text("Si vede con i testi sincronizzati parola per parola", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LYRIC_STYLES.forEachIndexed { i, name ->
+                            androidx.compose.material3.FilterChip(
+                                selected = s.lyricsStyle == i,
+                                onClick = { env.feedback.tapScreen(); s.lyricsStyle = i },
+                                label = { Text(name) },
+                            )
+                        }
+                    }
+                }
                 Column(Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.FormatSize, null, tint = cs.primary)
