@@ -1,0 +1,6 @@
+65:TransitionPlannerTest > djMode_beatmixesFarTemposOnLongPhrases FAILED
+70:> Task :app:testDebugUnitTest FAILED
+75:* What went wrong:
+76:Execution failed for task ':app:testDebugUnitTest'.
+83:org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:testDebugUnitTest'.
+248:BUILD FAILED in 1m 25s
