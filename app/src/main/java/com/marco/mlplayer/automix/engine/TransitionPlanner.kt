@@ -351,7 +351,7 @@ object TransitionPlanner {
     private const val MAX_PHRASE_SEARCH_BARS = 4
     private const val MAX_INTRO_SKIP_BARS = 8
     private const val DJ_PHRASE_SEARCH_BARS = 8
-    private const val OFF_PHRASE_COST = 6.0
+    private const val OFF_PHRASE_COST = 4.0
     private const val DJ_OFF_PHRASE_COST = 12.0
     private const val MAX_BEATMIX_CLASH_MS = 1_500.0
     // Score weights, in "dB of phrase change" so each trades off against phrasing.
