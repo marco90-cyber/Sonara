@@ -106,7 +106,7 @@ class AcousticSignatureExtractor(
             // il testo sincronizzato si scarica mentre si decodifica
             val vocals = scope.async(Dispatchers.IO) { vocalSpans(track, durationMs) }
             val lastAttempt = (attempts[key] ?: 0) >= MAX_ATTEMPTS - 1
-            fun read(from: Long): WindowAnalysis? {
+            suspend fun read(from: Long): WindowAnalysis? {
                 val decoded = decoder.decode(from, windowMs) ?: return null
                 val got = (decoded.startMs - from + decoded.pcm.size * 1000.0 / decoded.sampleRate).toLong()
                 val expected = minOf(windowMs, durationMs - from)
