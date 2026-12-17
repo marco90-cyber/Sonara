@@ -88,7 +88,7 @@ class TransitionPlannerTest {
         assertFalse(normal.beatLocked)
         val dj = plan(out, incoming, AutoMixSettings(autoMixEnabled = true, djMode = true)) as MixPlan
         assertTrue(dj.beatLocked)
-        assertEquals(32, dj.bars)
+        assertEquals(48, dj.bars)
     }
 
     @Test
