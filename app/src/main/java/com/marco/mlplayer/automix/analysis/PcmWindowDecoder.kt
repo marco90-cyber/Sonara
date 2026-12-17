@@ -43,8 +43,10 @@ internal class PcmWindowDecoder(input: AnalysisInput) : Closeable {
             format = extractor.getTrackFormat(track)
             durationMs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) / 1000 else 0L
         } catch (error: Throwable) {
+            val cause = source.lastError
             close()
-            throw error
+            // MediaExtractor nasconde l'errore di rete: lo si riporta
+            throw if (cause != null) IOException("${cause.javaClass.simpleName}: ${cause.message}", cause) else error
         }
     }
 
@@ -171,10 +173,20 @@ internal class PcmWindowDecoder(input: AnalysisInput) : Closeable {
 private class DataSourceMedia(private val input: AnalysisInput) : MediaDataSource() {
     private var source: DataSource? = null
     private var position = 0L
+    var lastError: Throwable? = null
+        private set
     private var length = C.LENGTH_UNSET.toLong()
     private val skipBuffer = ByteArray(16 * 1024)
 
-    override fun readAt(offset: Long, buffer: ByteArray, bufferOffset: Int, size: Int): Int {
+    override fun readAt(offset: Long, buffer: ByteArray, bufferOffset: Int, size: Int): Int =
+        try {
+            readFrom(offset, buffer, bufferOffset, size)
+        } catch (error: IOException) {
+            lastError = error
+            throw error
+        }
+
+    private fun readFrom(offset: Long, buffer: ByteArray, bufferOffset: Int, size: Int): Int {
         if (size == 0) return 0
         if (length != C.LENGTH_UNSET.toLong() && offset >= length) return -1
         val open = source
@@ -194,7 +206,14 @@ private class DataSourceMedia(private val input: AnalysisInput) : MediaDataSourc
     }
 
     override fun getSize(): Long {
-        if (length == C.LENGTH_UNSET.toLong() && source == null) reopen(0)
+        if (length == C.LENGTH_UNSET.toLong() && source == null) {
+            try {
+                reopen(0)
+            } catch (error: IOException) {
+                lastError = error
+                throw error
+            }
+        }
         return if (length == C.LENGTH_UNSET.toLong()) -1 else length
     }
 

@@ -54,4 +54,16 @@ class BeatThisTest {
         assertEquals(128.0, grid.bpm.toDouble(), 0.01)
         assertEquals(1500.0, grid.downbeatMs, 1.0)
     }
+
+    @Test fun fitSurvivesExtraAndOffbeatDetections() {
+        val times = ArrayList<Double>()
+        for (k in 0 until 280) {
+            times += 200.0 + k * 480.0
+            if (k % 9 == 0) times += 200.0 + k * 480.0 + 240.0
+            if (k % 13 == 0) times += 200.0 + k * 480.0 + 150.0
+        }
+        val grid = BeatGridFit.fit(Beats(times.toDoubleArray(), doubleArrayOf(200.0, 2120.0)), 0.0, true)!!
+        assertEquals(125.0, grid.bpm.toDouble(), 0.01)
+        assert(grid.confidence > 0.8f)
+    }
 }

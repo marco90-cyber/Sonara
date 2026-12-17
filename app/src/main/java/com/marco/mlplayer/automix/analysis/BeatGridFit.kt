@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.marco.mlplayer.automix.analysis
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Dai battiti della rete a una griglia a tempo costante: la retta che passa
@@ -19,14 +23,32 @@ object BeatGridFit {
         val gaps = DoubleArray(times.size - 1) { times[it + 1] - times[it] }
         val median = gaps.sorted()[gaps.size / 2]
         if (median <= 0.0) return null
-        var period = gaps.filter { abs(it / median - 1.0) <= 0.25 }.average()
-        var index = IntArray(times.size)
-        for (i in 1 until times.size) {
-            index[i] = index[i - 1] + ((times[i] - times[i - 1]) / period).roundToInt().coerceAtLeast(1)
+        val rough = gaps.filter { abs(it / median - 1.0) <= 0.25 }.average()
+        // Periodo su cui più battiti cadono «in fase»: battiti mancanti, doppi o pause non spostano nulla.
+        var period = rough
+        var origin = 0.0
+        var best = -1.0
+        for (step in -200..200) {
+            val candidate = rough * (1.0 + step / 10_000.0)
+            var x = 0.0
+            var y = 0.0
+            for (t in times) {
+                val angle = 2.0 * PI * t / candidate
+                x += cos(angle)
+                y += sin(angle)
+            }
+            val strength = x * x + y * y
+            if (strength > best) {
+                best = strength
+                period = candidate
+                origin = atan2(y, x) / (2.0 * PI) * candidate
+            }
         }
-        var origin = times[0]
-        var inliers = times.indices.toList()
-        repeat(4) {
+        var inliers = emptyList<Int>()
+        repeat(3) {
+            val index = IntArray(times.size) { ((times[it] - origin) / period).roundToInt() }
+            inliers = times.indices.filter { abs(times[it] - origin - index[it] * period) <= TOLERANCE_MS }
+            if (inliers.size < MIN_BEATS) return null
             val meanX = inliers.map { index[it].toDouble() }.average()
             val meanY = inliers.map { times[it] }.average()
             var xy = 0.0
@@ -38,9 +60,6 @@ object BeatGridFit {
             if (xx <= 0.0) return null
             period = xy / xx
             origin = meanY - period * meanX
-            index = IntArray(times.size) { ((times[it] - origin) / period).roundToInt() }
-            inliers = times.indices.filter { abs(times[it] - origin - index[it] * period) <= TOLERANCE_MS }
-            if (inliers.size < MIN_BEATS) return null
         }
         val votes = IntArray(BeatGrid.BEATS_PER_BAR)
         for (down in beats.downbeatsMs) {

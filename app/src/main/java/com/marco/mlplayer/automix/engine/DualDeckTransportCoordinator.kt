@@ -61,6 +61,9 @@ class DualDeckTransportCoordinator(
         val nextItem: MediaItem?,
         val positionMs: Long,
         val durationMs: Long,
+        /** Il brano dopo il successivo: si analizza in anticipo. */
+        val later: PlayableTrack? = null,
+        val laterItem: MediaItem? = null,
     )
 
     private class Session(
@@ -213,6 +216,11 @@ class DualDeckTransportCoordinator(
             requestAnalysis(outKey, current, currentItem)
             requestAnalysis(inKey, next, nextItem)
         }
+        // pronti i due brani del passaggio, si porta avanti quello dopo
+        if (tick.later != null && tick.laterItem != null && analyzer.isSettled(outKey) && analyzer.isSettled(inKey)) {
+            requestAnalysis(analysisKey(tick.laterItem) + mode, tick.later, tick.laterItem)
+        }
+
         val outSignature = analyzer.signature(outKey)
         val inSignature = analyzer.signature(inKey)
         // Mid-glide after a beatmix the deck runs at the matched tempo, not the user's.
@@ -264,10 +272,32 @@ class DualDeckTransportCoordinator(
         start(tick.primary, standby, runPlan, from)
     }
 
+    /**
+     * Sonara: arrivati in ritardo ma con almeno 8 battute davanti, si resta a
+     * tempo partendo dalla prossima battuta invece di ripiegare sulla dissolvenza.
+     */
+    private fun shorterBeatmix(plan: MixPlan, positionMs: Long): MixPlan? {
+        val grid = plan.outGrid?.takeIf { plan.beatLocked } ?: return null
+        val cueOut = grid.downbeatAtOrAfter(positionMs + LATE_LEAD_MS.toDouble())
+        val bars = ((plan.endOutMs - cueOut) / grid.barMs + 0.05).toInt()
+        if (bars < LATE_MIN_BARS) return null
+        val overlap = bars * grid.barMs
+        return plan.copy(
+            cueOutMs = cueOut.toLong(),
+            overlapMs = overlap.toLong(),
+            bassSwapAtMs = plan.bassSwapAtMs?.let { (cueOut + bars / 2 * grid.barMs).toLong() },
+            bars = bars,
+        )
+    }
+
     /** The user landed inside or past the window (seek, late resolve): a short clean fade from here. */
     private fun latePlan(plan: MixPlan, positionMs: Long): MixPlan? {
         val left = plan.endOutMs - positionMs
         if (left < MIN_LATE_FADE_MS) return null
+        shorterBeatmix(plan, positionMs)?.let {
+            decision = it
+            return it
+        }
         val late = MixPlan(
             cueOutMs = positionMs,
             cueInMs = plan.cueInMs,
@@ -780,6 +810,8 @@ class DualDeckTransportCoordinator(
         private const val LATE_START_TOLERANCE_MS = 1_000L
         private const val MIN_LATE_FADE_MS = 2_000L
         private const val LATE_FADE_MS = 6_000L
+        private const val LATE_LEAD_MS = 1_500L
+        private const val LATE_MIN_BARS = 8
         private const val WATCHDOG_SLACK_MS = 20_000L
         private const val COMPLETED_BADGE_MS = 1_500L
         private const val GLIDE_STEPS = 40

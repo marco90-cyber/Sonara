@@ -285,6 +285,9 @@ class AudioEngine(
         if (!coordinator.isBlending && nextItem != null && duration > 0 && position >= ARM_AFTER_MS && p.repeatMode != Player.REPEAT_MODE_ONE) {
             arm(nextIndex, nextItem)
         }
+        val laterIndex = if (nextItem == null) C.INDEX_UNSET
+            else p.currentTimeline.getNextWindowIndex(nextIndex, Player.REPEAT_MODE_OFF, p.shuffleModeEnabled)
+        val hasLater = laterIndex != C.INDEX_UNSET && laterIndex < p.mediaItemCount
         coordinator.onTick(
             DualDeckTransportCoordinator.Tick(
                 primary = p,
@@ -295,6 +298,8 @@ class AudioEngine(
                 nextItem = nextItem,
                 positionMs = position,
                 durationMs = duration,
+                later = if (hasLater) queue.getOrNull(laterIndex)?.let(::playable) else null,
+                laterItem = if (hasLater) p.getMediaItemAt(laterIndex) else null,
             )
         )
         return coordinator.needsFineTicks(position)
