@@ -249,8 +249,13 @@ fun AppEnv.playbackScreen(): MenuScreen = MenuScreen("Riproduzione") {
             "AutoMix", settings.autoMix,
             sub = "I brani si sovrappongono, a ritmo se i tempi sono vicini · attivandolo si spengono Uscita diretta, USB esclusiva, bit-perfect e ripetizione del brano, e viceversa"
         ) { engine.setAutoMix(it) },
+        if (settings.autoMix) toggleItem(
+            "Modalità DJ", settings.autoMixDj,
+            sub = "Passaggi a tempo di 64, 32 o 16 battute come nelle Extended Mix, BPM adattati fino al 20%, tonalità ignorata · usa più dati"
+        ) { settings.autoMixDj = it } else null,
         if (settings.autoMix) MenuItem(
             "Durata del passaggio",
+            sub = if (settings.autoMixDj) "In modalità DJ vale solo per le dissolvenze senza ritmo" else null,
             value = autoMixDurationLabel(settings.autoMixSeconds),
         ) { autoMixDurationDialog = true } else null,
         if (settings.autoMix) toggleItem(

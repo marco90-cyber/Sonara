@@ -81,6 +81,17 @@ class TransitionPlannerTest {
     private val beatIntro = window(0, 40_000, bpm = 126f, downbeat = 450.0, audibleStart = 300)
 
     @Test
+    fun djMode_beatmixesFarTemposOnLongPhrases() {
+        val out = outSig(window(60_000, 200_000, bpm = 124f, audibleEnd = 197_000, key = "8A"), emptyList())
+        val incoming = inSig(window(0, 140_000, bpm = 142f, downbeat = 450.0, audibleStart = 300, key = "2B"), emptyList())
+        val normal = plan(out, incoming) as MixPlan
+        assertFalse(normal.beatLocked)
+        val dj = plan(out, incoming, AutoMixSettings(autoMixEnabled = true, djMode = true)) as MixPlan
+        assertTrue(dj.beatLocked)
+        assertEquals(32, dj.bars)
+    }
+
+    @Test
     fun bypasses_shortTracksPodcastsAndAlbumSequences() {
         assertTrue(plan(null, null, outgoingDuration = 20_000) is MixBypass)
         assertTrue(plan(null, null, inTrack = track("b", type = MediaType.PODCAST_EPISODE)) is MixBypass)

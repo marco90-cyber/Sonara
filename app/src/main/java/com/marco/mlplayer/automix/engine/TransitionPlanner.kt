@@ -82,6 +82,9 @@ object TransitionPlanner {
     private const val MIN_BEAT_CONFIDENCE = 0.6f
     private const val MIN_KEY_CONFIDENCE = 0.5f
     private const val MAX_TEMPO_STRETCH = 0.06f
+    // Sonara, modalità DJ
+    private const val DJ_MAX_TEMPO_STRETCH = 0.20f
+    private const val DJ_INSTRUMENTAL_SLACK_BARS = 4
     private const val MAX_INTRO_TRIM_MS = 10_000L
     private const val MAX_OUTRO_TRIM_MS = 20_000L
     private const val AUTO_BEATMIX_MAX_MS = 20_000L
@@ -106,6 +109,23 @@ object TransitionPlanner {
         return beatmix(input, outro, intro, outEnd, inStart) ?: fade(input, outro, intro, outEnd, inStart)
     }
 
+    /**
+     * DJ, oltre 16 battute: il passaggio deve stare su parti strumentali (a
+     * parte le ultime/prime battute). Senza testo sincronizzato non si sa, e
+     * ci si ferma a 32.
+     */
+    private fun instrumentalEnough(candidate: Candidate, barMs: Double, ratio: Float, input: PlanInput): Boolean {
+        if (candidate.bars <= 16) return true
+        val outVocals = input.outgoingSignature?.vocals
+        val inVocals = input.incomingSignature?.vocals
+        if (candidate.bars > 32 && (outVocals == null || inVocals == null)) return false
+        val slack = DJ_INSTRUMENTAL_SLACK_BARS * barMs
+        val outFree = outVocals == null || outVocals.none { it.endMs > candidate.cueOut + slack }
+        val inFree = inVocals == null ||
+            inVocals.none { it.endMs > candidate.cueIn && it.startMs < candidate.cueIn + (candidate.overlap - slack) * ratio }
+        return outFree && inFree
+    }
+
     /** The next track of the same album: the artist sequenced that join, keep it. */
     private fun isAlbumSequence(outgoing: PlayableTrack, incoming: PlayableTrack): Boolean {
         val album = outgoing.album?.trim()?.lowercase().orEmpty()
@@ -125,20 +145,20 @@ object TransitionPlanner {
         if (input.userSpeed != 1f || input.userPitch != 1f || outro == null || intro == null) return null
         val outGrid = outro.grid?.takeIf { it.confidence >= MIN_BEAT_CONFIDENCE } ?: return null
         val inGrid = intro.grid?.takeIf { it.confidence >= MIN_BEAT_CONFIDENCE } ?: return null
-        val ratio = tempoRatio(outGrid, inGrid) ?: return null
+        val dj = input.settings.djMode
+        val ratio = tempoRatio(outGrid, inGrid, if (dj) DJ_MAX_TEMPO_STRETCH else MAX_TEMPO_STRETCH) ?: return null
         val keys = keyPair(outro, intro)
-        val clash = keys?.let {
+        val clash = !dj && keys?.let {
             AutoMixCamelotClassifier.evaluateCompatibility(it.first, it.second).tier == HarmonicCompatibilityTier.DISSONANT
         } == true
         val barMs = outGrid.barMs
-        val preferred = when (input.settings.durationMode) {
+        val preferred = if (dj) 64 else when (input.settings.durationMode) {
             TransitionDurationMode.AUTO -> if (8 * barMs <= AUTO_BEATMIX_MAX_MS) 8 else 4
             TransitionDurationMode.MANUAL -> listOf(4, 8, 16).minBy { abs(it * barMs - input.settings.targetDurationSeconds * 1000.0) }
         }
         val swapEnabled = input.settings.spectralFilterSweepsEnabled
         val shape = if (swapEnabled) MixShape.BASS_SWAP else MixShape.EQUAL_POWER
-        // Clashing keys get the shortest phrase so the two harmonies barely meet.
-        val best = listOf(16, 8, 4).filter { it <= if (clash) 4 else preferred }.flatMap { bars ->
+        fun bestOf(lengths: List<Int>) = lengths.flatMap { bars ->
             val overlap = bars * barMs
             val latest = outGrid.downbeatAtOrBefore(outEnd - overlap)
             val cueOuts = (0..MAX_PHRASE_SEARCH_BARS).map { latest - it * barMs }
@@ -148,11 +168,18 @@ object TransitionPlanner {
                     Candidate(bars, cueOut, cueIn, overlap, ((latest - cueOut) / barMs).roundToLong().toInt())
                 }
             }
-        }.map { candidate ->
-            candidate to score(candidate, preferred, ratio, shape, outro, intro, input)
-        }.maxByOrNull { it.second.total }
+        }.filter { !dj || instrumentalEnough(it, barMs, ratio, input) }
+            .map { candidate ->
+                candidate to score(candidate, if (dj) lengths.first() else preferred, ratio, shape, outro, intro, input)
+            }.maxByOrNull { it.second.total }
             ?.takeIf { it.second.clashMs <= MAX_BEATMIX_CLASH_MS }
-            ?: return null
+        // DJ: il passaggio più lungo che intro e outro permettono.
+        val best = if (dj) {
+            listOf(64, 32, 16, 8).firstNotNullOfOrNull { bestOf(listOf(it)) }
+        } else {
+            // Clashing keys get the shortest phrase so the two harmonies barely meet.
+            bestOf(listOf(16, 8, 4).filter { it <= if (clash) 4 else preferred })
+        } ?: return null
         val (chosen, verdict) = best
         val swapAt = if (swapEnabled) (chosen.cueOut + chosen.bars / 2 * barMs).roundToLong() else null
         return MixPlan(
@@ -298,11 +325,11 @@ object TransitionPlanner {
     }
 
     /** Incoming speed that matches the outgoing tempo, allowing half/double time, or null if too far. */
-    private fun tempoRatio(outGrid: BeatGrid, inGrid: BeatGrid): Float? =
+    private fun tempoRatio(outGrid: BeatGrid, inGrid: BeatGrid, maxStretch: Float): Float? =
         listOf(0.5f, 1f, 2f)
             .map { factor -> outGrid.bpm / (inGrid.bpm * factor) }
             .minBy { abs(it - 1f) }
-            .takeIf { abs(it - 1f) <= MAX_TEMPO_STRETCH }
+            .takeIf { abs(it - 1f) <= maxStretch }
 
     private fun keyPair(outro: WindowAnalysis?, intro: WindowAnalysis?): Pair<CamelotKey, CamelotKey>? {
         val out = outro?.camelotKey?.takeIf { outro.keyConfidence >= MIN_KEY_CONFIDENCE } ?: return null

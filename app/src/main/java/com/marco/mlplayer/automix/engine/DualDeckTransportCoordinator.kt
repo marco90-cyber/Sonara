@@ -197,8 +197,10 @@ class DualDeckTransportCoordinator(
             resetPlan()
             return
         }
-        val outKey = analysisKey(currentItem)
-        val inKey = analysisKey(nextItem)
+        // le analisi lunghe della modalità DJ si salvano a parte
+        val mode = if (settings.djMode) "#dj" else ""
+        val outKey = analysisKey(currentItem) + mode
+        val inKey = analysisKey(nextItem) + mode
         val pair = "$outKey>$inKey"
         if (pair != pairKey) {
             resetPlan()
@@ -464,10 +466,19 @@ class DualDeckTransportCoordinator(
             return
         }
         tempoOwned = deck to target
+        // Sonara, modalità DJ: con scarti fino al 20% si torna piano piano (3 s ogni 1%), solo mentre suona.
+        val steps = if (settings.djMode) {
+            (abs(from - target.speed) * 100f * DJ_GLIDE_MS_PER_PERCENT / GLIDE_STEP_MS).toInt().coerceAtLeast(GLIDE_STEPS)
+        } else {
+            GLIDE_STEPS
+        }
         tempoRestore = scope.launch {
-            for (step in 1..GLIDE_STEPS) {
+            var step = 0
+            while (step < steps) {
                 delay(GLIDE_STEP_MS)
-                val speed = from + (target.speed - from) * step / GLIDE_STEPS
+                if (!deck.isPlaying) continue
+                step++
+                val speed = from + (target.speed - from) * step / steps
                 runCatching { deck.playbackParameters = PlaybackParameters(speed, target.pitch) }
             }
             tempoOwned = null
@@ -484,7 +495,8 @@ class DualDeckTransportCoordinator(
     private fun requestAnalysis(key: String, track: PlayableTrack, item: MediaItem) {
         if (analyzer.isSettled(key)) return
         val input = analysisInput?.invoke(item) ?: return
-        analyzer.request(key, track, input)
+        val window = if (key.endsWith("#dj")) AcousticSignatureExtractor.DJ_WINDOW_MS else AcousticSignatureExtractor.WINDOW_MS
+        analyzer.request(key, track, input, window)
     }
 
     private fun publishPlan(next: PlayableTrack) {
@@ -740,6 +752,7 @@ class DualDeckTransportCoordinator(
         private const val COMPLETED_BADGE_MS = 1_500L
         private const val GLIDE_STEPS = 40
         private const val GLIDE_STEP_MS = 100L
+        private const val DJ_GLIDE_MS_PER_PERCENT = 3_000f
         private const val BPM_DISPLAY_CONFIDENCE = 0.6f
         private const val KEY_DISPLAY_CONFIDENCE = 0.5f
 

@@ -238,7 +238,7 @@ class AudioEngine(
     }
 
     private fun syncAutoMix() {
-        autoMixPrefs.update(settings.autoMix, settings.autoMixSeconds, settings.autoMixBassSwap)
+        autoMixPrefs.update(settings.autoMix, settings.autoMixSeconds, settings.autoMixBassSwap, settings.autoMixDj)
         mixHandler.removeCallbacks(mixTick)
         mixHandler.post(mixTick)
     }
@@ -268,7 +268,7 @@ class AudioEngine(
 
     /** Un giro di AutoMix: prepara il deck in attesa e passa la situazione al motore. True se serve un passo fitto. */
     private fun mixStep(): Boolean {
-        autoMixPrefs.update(settings.autoMix, settings.autoMixSeconds, settings.autoMixBassSwap)
+        autoMixPrefs.update(settings.autoMix, settings.autoMixSeconds, settings.autoMixBassSwap, settings.autoMixDj)
         coordinator.setBaseVolume(settings.volume)
         coordinator.updateHardwareBypassState(
             settings.directOutput || settings.usbExclusive || settings.bitPerfect || Connect.active != null || player.pauseAtEndOfMediaItems
@@ -282,7 +282,7 @@ class AudioEngine(
         val nextItem = if (nextIndex != C.INDEX_UNSET && nextIndex < p.mediaItemCount) p.getMediaItemAt(nextIndex) else null
         val duration = p.duration.takeIf { it > 0L } ?: 0L
         val position = p.currentPosition.coerceAtLeast(0L)
-        if (!coordinator.isBlending && nextItem != null && duration > 0 && duration - position < ARM_LEAD_MS && p.repeatMode != Player.REPEAT_MODE_ONE) {
+        if (!coordinator.isBlending && nextItem != null && duration > 0 && duration - position < (if (settings.autoMixDj) DJ_ARM_LEAD_MS else ARM_LEAD_MS) && p.repeatMode != Player.REPEAT_MODE_ONE) {
             arm(nextIndex, nextItem)
         }
         coordinator.onTick(
@@ -961,5 +961,7 @@ class AudioEngine(
     private companion object {
         /** Da quanto prima della fine il deck in attesa carica il brano successivo. */
         const val ARM_LEAD_MS = 100_000L
+        /** In modalità DJ il passaggio può iniziare oltre due minuti prima della fine. */
+        const val DJ_ARM_LEAD_MS = 200_000L
     }
 }

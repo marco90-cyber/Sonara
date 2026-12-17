@@ -46,12 +46,14 @@ class AcousticSignatureExtractor(
     /** True once [key] is analysed or has failed; false while pending or never requested. */
     fun isSettled(key: String): Boolean = key in failed || store.get(key) != null
 
-    fun request(key: String, track: PlayableTrack, input: AnalysisInput) {
+    fun request(key: String, track: PlayableTrack, input: AnalysisInput, windowMs: Long = WINDOW_MS) {
         if (key in failed || key in inFlight || store.get(key) != null) return
         if (!inFlight.add(key)) return
         scope.launch {
             try {
-                val signature = withTimeoutOrNull(ANALYSIS_TIMEOUT_MS) { analyze(key, track, input) }
+                val signature = withTimeoutOrNull(if (windowMs > WINDOW_MS) DJ_ANALYSIS_TIMEOUT_MS else ANALYSIS_TIMEOUT_MS) {
+                    analyze(key, track, input, windowMs)
+                }
                 if (signature != null) store.put(signature) else failed += key
             } catch (error: Throwable) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
@@ -63,15 +65,15 @@ class AcousticSignatureExtractor(
         }
     }
 
-    private suspend fun analyze(key: String, track: PlayableTrack, input: AnalysisInput): AcousticSignature? {
+    private suspend fun analyze(key: String, track: PlayableTrack, input: AnalysisInput, windowMs: Long): AcousticSignature? {
         val started = System.currentTimeMillis()
         val signature = PcmWindowDecoder(input).use { decoder ->
             val durationMs = decoder.durationMs.takeIf { it > 0L } ?: track.durationMs ?: return null
             // il testo sincronizzato si scarica mentre si decodifica
             val vocals = scope.async(Dispatchers.IO) { vocalSpans(track, durationMs) }
-            val intro = decoder.decode(0L, WINDOW_MS)?.let { TrackAnalyzer.analyze(it.pcm, it.sampleRate, it.startMs) }
-            val outroStart = (durationMs - WINDOW_MS).coerceAtLeast(0L)
-            val outro = decoder.decode(outroStart, WINDOW_MS)?.let { TrackAnalyzer.analyze(it.pcm, it.sampleRate, it.startMs) }
+            val intro = decoder.decode(0L, windowMs)?.let { TrackAnalyzer.analyze(it.pcm, it.sampleRate, it.startMs) }
+            val outroStart = (durationMs - windowMs).coerceAtLeast(0L)
+            val outro = decoder.decode(outroStart, windowMs)?.let { TrackAnalyzer.analyze(it.pcm, it.sampleRate, it.startMs) }
             if (intro == null && outro == null) {
                 vocals.cancel()
                 return null
@@ -104,6 +106,9 @@ class AcousticSignatureExtractor(
 
     companion object {
         const val WINDOW_MS = 40_000L
+        /** Modalità DJ: 64 battute a 120-128 BPM sono circa due minuti. */
+        const val DJ_WINDOW_MS = 140_000L
+        private const val DJ_ANALYSIS_TIMEOUT_MS = 90_000L
         private const val ANALYSIS_TIMEOUT_MS = 30_000L
         private const val TAG = "AutoMixAnalysis"
     }

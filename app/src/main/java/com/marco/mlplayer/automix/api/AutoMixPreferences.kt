@@ -23,6 +23,8 @@ data class AutoMixSettings(
     val targetDurationSeconds: Int = 12, // 12s..30s, default 12s
     val spectralFilterSweepsEnabled: Boolean = true,
     val thermalProfile: ThermalProfile = ThermalProfile.BALANCED,
+    /** Solo Sonara: modalità DJ. */
+    val djMode: Boolean = false,
 )
 
 /** Stato delle impostazioni visto dal motore: lo aggiorna AudioEngine. */
@@ -31,12 +33,13 @@ class AutoMixPreferences {
     val settings: StateFlow<AutoMixSettings> = state
 
     /** [seconds] sotto 12 vuol dire durata automatica. */
-    fun update(enabled: Boolean, seconds: Int, bassSwap: Boolean) {
+    fun update(enabled: Boolean, seconds: Int, bassSwap: Boolean, djMode: Boolean) {
         state.value = state.value.copy(
             autoMixEnabled = enabled,
             durationMode = if (seconds < 12) TransitionDurationMode.AUTO else TransitionDurationMode.MANUAL,
             targetDurationSeconds = seconds.coerceIn(12, 30),
             spectralFilterSweepsEnabled = bassSwap,
+            djMode = djMode,
         )
     }
 }
