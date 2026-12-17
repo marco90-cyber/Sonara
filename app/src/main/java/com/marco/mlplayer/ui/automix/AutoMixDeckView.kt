@@ -92,6 +92,9 @@ internal fun AutoMixDeckView(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                view.note?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = StudioContent.copy(alpha = 0.55f))
+                }
                 if (compact) {
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Box(Modifier.weight(1f)) { DeckHeader(view.outgoing, compact = true) }

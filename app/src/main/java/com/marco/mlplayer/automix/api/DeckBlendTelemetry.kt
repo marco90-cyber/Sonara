@@ -72,6 +72,8 @@ data class MixView(
     val bars: Int?,
     val style: TransitionStyle,
     val keyPair: String?,
+    /** Solo Sonara: perché il passaggio non è a tempo. */
+    val note: String? = null,
 ) {
     fun incomingToOutgoing(incomingMs: Double): Double = cueOutMs + (incomingMs - cueInMs) / tempoRatio
 }

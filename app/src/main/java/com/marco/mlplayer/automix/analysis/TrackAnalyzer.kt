@@ -92,6 +92,11 @@ object TrackAnalyzer {
     private const val CHROMA_FFT = 4096
     private const val MIN_BPM = 70.0
     private const val MAX_BPM = 180.0
+    // Sonara, modalità DJ: musica da ballo, così non legge 87 al posto di 130
+    private const val DJ_MIN_BPM = 100.0
+    private const val DJ_MAX_BPM = 175.0
+    private const val CHUNK_SECONDS = 30
+    private const val LONG_WINDOW_SECONDS = 45
     private const val BASS_CUTOFF_HZ = 150.0
     private const val MIN_ANALYSIS_SECONDS = 6
     private const val SILENCE_FLOOR_DB = -50.0
@@ -100,7 +105,7 @@ object TrackAnalyzer {
     private const val PHRASE_MIN_DB = 2.0
     private const val BAND_RANGE_DB = 48.0
 
-    fun analyze(pcm: FloatArray, sampleRate: Int, startMs: Double): WindowAnalysis {
+    fun analyze(pcm: FloatArray, sampleRate: Int, startMs: Double, dj: Boolean = false): WindowAnalysis {
         val endMs = startMs + pcm.size * 1000.0 / sampleRate
         val onsets = onsetFrames(pcm, sampleRate)
         val frameMs = HOP * 1000.0 / sampleRate
@@ -112,7 +117,7 @@ object TrackAnalyzer {
         val audibleStart = level.firstAudible()?.let { frameCenterMs(it.toDouble()).toLong() }
         val audibleEnd = level.lastAudible()?.let { frameCenterMs(it.toDouble()).toLong() }
         val enough = pcm.size >= sampleRate * MIN_ANALYSIS_SECONDS
-        val grid = if (enough) fitGrid(onsets, sampleRate.toDouble() / HOP)?.let { fit ->
+        val grid = if (enough) fitGrid(onsets.novelty, onsets.bassNovelty, sampleRate.toDouble() / HOP, dj)?.let { fit ->
             BeatGrid(
                 bpm = fit.bpm.toFloat(),
                 downbeatMs = onsetMs(fit.downbeatFrame),
@@ -267,10 +272,37 @@ object TrackAnalyzer {
 
     private class GridFit(val bpm: Double, val downbeatFrame: Double, val confidence: Double, val barConfidence: Double)
 
-    private fun fitGrid(onsets: Onsets, framesPerSecond: Double): GridFit? {
-        val novelty = onsets.novelty
+    /**
+     * Sonara: su finestre lunghe (modalità DJ) il tempo si misura a pezzi di
+     * 30 s, dove le pause senza battito pesano poco, poi si affina su tutta la
+     * finestra: con un passo dello 0,1% su due minuti i battiti finirebbero fuori.
+     */
+    private fun fitGrid(novelty: FloatArray, bass: FloatArray, framesPerSecond: Double, dj: Boolean): GridFit? {
+        if (novelty.size <= framesPerSecond * LONG_WINDOW_SECONDS) return fitSection(novelty, bass, framesPerSecond, dj)
+        val length = (framesPerSecond * CHUNK_SECONDS).toInt()
+        val fits = (0..novelty.size - length step length / 2).mapNotNull { from ->
+            fitSection(novelty.copyOfRange(from, from + length), bass.copyOfRange(from, from + length), framesPerSecond, dj)
+        }.filter { it.confidence >= 0.6 }.sortedBy { it.bpm }
+        val median = fits.getOrNull(fits.size / 2)?.bpm ?: return fitSection(novelty, bass, framesPerSecond, dj)
+        val agreeing = fits.filter { abs(it.bpm / median - 1.0) <= 0.01 }
+        if (agreeing.size < 2) return fitSection(novelty, bass, framesPerSecond, dj)
+        val coarse = 60.0 * framesPerSecond / agreeing.map { it.bpm }.average()
+        var period = coarse
+        var bestScore = -1.0
+        for (step in -60..60) {
+            val candidate = coarse * (1.0 + step / 10_000.0)
+            val score = bestPhase(novelty, candidate, 0, novelty.size).second
+            if (score > bestScore) {
+                bestScore = score
+                period = candidate
+            }
+        }
+        return gridAt(novelty, bass, framesPerSecond, period, agreeing.map { it.confidence }.average())
+    }
+
+    private fun fitSection(novelty: FloatArray, bass: FloatArray, framesPerSecond: Double, dj: Boolean): GridFit? {
         if (novelty.size < framesPerSecond * MIN_ANALYSIS_SECONDS || novelty.all { it == 0f }) return null
-        val coarse = coarsePeriod(novelty, framesPerSecond) ?: return null
+        val coarse = coarsePeriod(novelty, framesPerSecond, dj) ?: return null
         // Fine tempo: the comb that collects the most onset energy within +-3 %.
         var bestPeriod = coarse
         var bestScore = -1.0
@@ -284,30 +316,34 @@ object TrackAnalyzer {
             }
             step++
         }
-        val (phase, _) = bestPhase(novelty, bestPeriod, 0, novelty.size)
-        val beats = generateSequence(phase) { it + bestPeriod }.takeWhile { it < novelty.size - 1 }.toList()
+        return gridAt(novelty, bass, framesPerSecond, bestPeriod, null)
+    }
+
+    /** Griglia col periodo dato; [measured] è l'affidabilità già misurata sui pezzi. */
+    private fun gridAt(novelty: FloatArray, bass: FloatArray, framesPerSecond: Double, period: Double, measured: Double?): GridFit? {
+        val (phase, _) = bestPhase(novelty, period, 0, novelty.size)
+        val beats = generateSequence(phase) { it + period }.takeWhile { it < novelty.size - 1 }.toList()
         if (beats.size < 16) return null
 
-        val hitRate = beatHitRate(novelty, beats)
         val half = novelty.size / 2
-        val firstHalf = bestPhase(novelty, bestPeriod, 0, half).first
-        val secondHalf = bestPhase(novelty, bestPeriod, half, novelty.size).first
-        val drift = abs(wrap(firstHalf - secondHalf, bestPeriod))
-        val stable = drift <= bestPeriod * 0.08
+        val firstHalf = bestPhase(novelty, period, 0, half).first
+        val secondHalf = bestPhase(novelty, period, half, novelty.size).first
+        val drift = abs(wrap(firstHalf - secondHalf, period))
+        val stable = drift <= period * 0.08
         // Random onsets still put a +-1 frame hit near ~30 % of any grid.
-        var confidence = ((hitRate - 0.3) / 0.6).coerceIn(0.0, 1.0)
+        var confidence = measured ?: ((beatHitRate(novelty, beats) - 0.3) / 0.6).coerceIn(0.0, 1.0)
         if (!stable) confidence *= 0.5
 
         // Bar phase: the beat slot carrying the most kick energy starts the bar.
         val slotScores = DoubleArray(BeatGrid.BEATS_PER_BAR)
         beats.forEachIndexed { index, frame ->
-            slotScores[index % BeatGrid.BEATS_PER_BAR] += peakNear(onsets.bassNovelty, frame)
+            slotScores[index % BeatGrid.BEATS_PER_BAR] += peakNear(bass, frame)
         }
         val ranked = slotScores.indices.sortedByDescending { slotScores[it] }
         val top = slotScores[ranked[0]]
         val barConfidence = if (top <= 0.0) 0.0 else ((top - slotScores[ranked[1]]) / top).coerceIn(0.0, 1.0)
         return GridFit(
-            bpm = 60.0 * framesPerSecond / bestPeriod,
+            bpm = 60.0 * framesPerSecond / period,
             downbeatFrame = beats[ranked[0]],
             confidence = confidence,
             barConfidence = barConfidence,
@@ -315,16 +351,16 @@ object TrackAnalyzer {
     }
 
     /** Autocorrelation peak under a log-normal tempo prior centred on 120 BPM (resolves half/double time). */
-    private fun coarsePeriod(novelty: FloatArray, framesPerSecond: Double): Double? {
-        val minLag = floor(60.0 * framesPerSecond / MAX_BPM).toInt().coerceAtLeast(2)
-        val maxLag = ceil(60.0 * framesPerSecond / MIN_BPM).toInt()
+    private fun coarsePeriod(novelty: FloatArray, framesPerSecond: Double, dj: Boolean): Double? {
+        val minLag = floor(60.0 * framesPerSecond / (if (dj) DJ_MAX_BPM else MAX_BPM)).toInt().coerceAtLeast(2)
+        val maxLag = ceil(60.0 * framesPerSecond / (if (dj) DJ_MIN_BPM else MIN_BPM)).toInt()
         if (maxLag + 2 >= novelty.size) return null
         val weighted = DoubleArray(maxLag + 2)
         for (lag in minLag - 1..maxLag + 1) {
             var sum = 0.0
             for (t in 0 until novelty.size - lag) sum += novelty[t] * novelty[t + lag]
             val bpm = 60.0 * framesPerSecond / lag
-            val octaves = log2(bpm / 120.0)
+            val octaves = log2(bpm / (if (dj) 125.0 else 120.0))
             weighted[lag] = sum / (novelty.size - lag) * kotlin.math.exp(-0.5 * octaves * octaves)
         }
         var best = minLag

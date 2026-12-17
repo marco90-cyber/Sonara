@@ -198,7 +198,7 @@ class DualDeckTransportCoordinator(
             return
         }
         // le analisi lunghe della modalità DJ si salvano a parte
-        val mode = if (settings.djMode) "#dj" else ""
+        val mode = if (settings.djMode) "#dj2" else ""
         val outKey = analysisKey(currentItem) + mode
         val inKey = analysisKey(nextItem) + mode
         val pair = "$outKey>$inKey"
@@ -495,7 +495,7 @@ class DualDeckTransportCoordinator(
     private fun requestAnalysis(key: String, track: PlayableTrack, item: MediaItem) {
         if (analyzer.isSettled(key)) return
         val input = analysisInput?.invoke(item) ?: return
-        val window = if (key.endsWith("#dj")) AcousticSignatureExtractor.DJ_WINDOW_MS else AcousticSignatureExtractor.WINDOW_MS
+        val window = if (key.endsWith("#dj2")) AcousticSignatureExtractor.DJ_WINDOW_MS else AcousticSignatureExtractor.WINDOW_MS
         analyzer.request(key, track, input, window)
     }
 
@@ -570,7 +570,20 @@ class DualDeckTransportCoordinator(
             bars = plan.bars,
             style = plan.style,
             keyPair = plan.keyPair,
+            note = if (plan.beatLocked) null else noBeatmixReason(outro, intro),
         )
+    }
+
+    /** Perché il passaggio non è a tempo, da mostrare nel popup. */
+    private fun noBeatmixReason(outro: WindowAnalysis?, intro: WindowAnalysis?): String {
+        val out = (outro?.grid?.confidence ?: 0f) >= BPM_DISPLAY_CONFIDENCE
+        val incoming = (intro?.grid?.confidence ?: 0f) >= BPM_DISPLAY_CONFIDENCE
+        return when {
+            !out && !incoming -> "Non a tempo: BPM non riconosciuti"
+            !out -> "Non a tempo: BPM del brano in uscita non riconosciuti"
+            !incoming -> "Non a tempo: BPM del brano in entrata non riconosciuti"
+            else -> "Non a tempo: BPM troppo diversi o voci sovrapposte"
+        }
     }
 
     private fun logDecision(outgoing: PlayableTrack, incoming: PlayableTrack, decision: MixDecision) {

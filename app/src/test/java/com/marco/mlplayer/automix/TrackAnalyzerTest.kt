@@ -28,6 +28,18 @@ class TrackAnalyzerTest {
     }
 
     @Test
+    fun longDjWindow_keepsTheGridLockedToTheEnd() {
+        val analysis = TrackAnalyzer.analyze(AutoMixSignals.song(129.0, 140.0, 0.37), RATE, 0.0, dj = true)
+        val grid = requireNotNull(analysis.grid) { "no grid" }
+        assertEquals(129.0, grid.bpm.toDouble(), 129.0 * 0.001)
+        assertTrue("confidence ${grid.confidence}", grid.confidence >= 0.6f)
+        val beat = 60_000.0 / 129.0
+        val lastBeat = 370.0 + 290 * beat
+        val offset = ((lastBeat - grid.downbeatMs) % grid.beatMs + grid.beatMs) % grid.beatMs
+        assertTrue("last beat off by ${minOf(offset, grid.beatMs - offset)}ms", minOf(offset, grid.beatMs - offset) <= 40.0)
+    }
+
+    @Test
     fun timestampsFollowTheWindowStart() {
         val analysis = TrackAnalyzer.analyze(AutoMixSignals.song(120.0, 30.0, 0.0), RATE, 200_000.0)
         val grid = analysis.grid!!

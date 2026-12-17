@@ -71,9 +71,9 @@ class AcousticSignatureExtractor(
             val durationMs = decoder.durationMs.takeIf { it > 0L } ?: track.durationMs ?: return null
             // il testo sincronizzato si scarica mentre si decodifica
             val vocals = scope.async(Dispatchers.IO) { vocalSpans(track, durationMs) }
-            val intro = decoder.decode(0L, windowMs)?.let { TrackAnalyzer.analyze(it.pcm, it.sampleRate, it.startMs) }
+            val intro = decoder.decode(0L, windowMs)?.let { TrackAnalyzer.analyze(it.pcm, it.sampleRate, it.startMs, dj = windowMs > WINDOW_MS) }
             val outroStart = (durationMs - windowMs).coerceAtLeast(0L)
-            val outro = decoder.decode(outroStart, windowMs)?.let { TrackAnalyzer.analyze(it.pcm, it.sampleRate, it.startMs) }
+            val outro = decoder.decode(outroStart, windowMs)?.let { TrackAnalyzer.analyze(it.pcm, it.sampleRate, it.startMs, dj = windowMs > WINDOW_MS) }
             if (intro == null && outro == null) {
                 vocals.cancel()
                 return null
