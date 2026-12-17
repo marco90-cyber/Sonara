@@ -7,6 +7,8 @@ import android.os.Process
 import android.util.Log
 import com.marco.mlplayer.automix.PlayableTrack
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -17,7 +19,7 @@ import java.util.concurrent.Executors
 
 /**
  * Decodes and analyses the intro and outro of a stream once, off the main
- * thread, one stream at a time. Callers poll [signature] / [isSettled]: a
+ * thread, two streams at a time. Callers poll [signature] / [isSettled]: a
  * stream that fails or times out settles with no signature, and the planner
  * then picks a plain fade instead of inventing a tempo or key.
  */
@@ -28,9 +30,10 @@ class AcousticSignatureExtractor(
 ) {
     private val store = AcousticSignatureStore(File(context.filesDir, "automix"))
     private val scope = CoroutineScope(
-        SupervisorJob() + Executors.newSingleThreadExecutor { runnable ->
+        SupervisorJob() + // Sonara: due brani insieme e priorità quasi normale (in background Android li rallenta molto).
+        Executors.newFixedThreadPool(2) { runnable ->
             Thread({
-                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                Process.setThreadPriority(Process.THREAD_PRIORITY_LESS_FAVORABLE)
                 runnable.run()
             }, "AutoMixAnalysis")
         }.asCoroutineDispatcher(),
@@ -64,16 +67,21 @@ class AcousticSignatureExtractor(
         val started = System.currentTimeMillis()
         val signature = PcmWindowDecoder(input).use { decoder ->
             val durationMs = decoder.durationMs.takeIf { it > 0L } ?: track.durationMs ?: return null
+            // il testo sincronizzato si scarica mentre si decodifica
+            val vocals = scope.async(Dispatchers.IO) { vocalSpans(track, durationMs) }
             val intro = decoder.decode(0L, WINDOW_MS)?.let { TrackAnalyzer.analyze(it.pcm, it.sampleRate, it.startMs) }
             val outroStart = (durationMs - WINDOW_MS).coerceAtLeast(0L)
             val outro = decoder.decode(outroStart, WINDOW_MS)?.let { TrackAnalyzer.analyze(it.pcm, it.sampleRate, it.startMs) }
-            if (intro == null && outro == null) return null
+            if (intro == null && outro == null) {
+                vocals.cancel()
+                return null
+            }
             AcousticSignature(
                 key = key,
                 durationMs = durationMs,
                 intro = intro,
                 outro = outro,
-                vocals = vocalSpans(track, durationMs),
+                vocals = vocals.await(),
             )
         }
         Log.i(

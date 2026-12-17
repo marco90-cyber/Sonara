@@ -205,10 +205,13 @@ class DualDeckTransportCoordinator(
             pairKey = pair
         }
         val remaining = tick.durationMs - tick.positionMs
+        // Sonara: l'analisi parte appena il brano suona (pochi secondi per non sprecarla sui salti rapidi).
+        if (tick.positionMs >= ANALYSIS_DELAY_MS || remaining <= LOOK_AHEAD_MS) {
+            requestAnalysis(outKey, current, currentItem)
+            requestAnalysis(inKey, next, nextItem)
+        }
         if (tick.positionMs < tick.durationMs / 4 && remaining > LOOK_AHEAD_MS) return
 
-        requestAnalysis(outKey, current, currentItem)
-        requestAnalysis(inKey, next, nextItem)
         val outSignature = analyzer.signature(outKey)
         val inSignature = analyzer.signature(inKey)
         // Mid-glide after a beatmix the deck runs at the matched tempo, not the user's.
@@ -727,6 +730,7 @@ class DualDeckTransportCoordinator(
         private const val DECIDE_BY_REMAINING_MS = 35_000L
         /** Beat-locked mixes start the silent incoming deck early to settle the lock. */
         private const val LOCK_LEAD_MS = 3_000L
+        private const val ANALYSIS_DELAY_MS = 3_000L
         private const val FINE_TICK_LEAD_MS = 3_000L
         private const val CUE_TOLERANCE_MS = 40L
         private const val LATE_START_TOLERANCE_MS = 1_000L
