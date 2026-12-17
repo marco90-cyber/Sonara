@@ -9,6 +9,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.marco.mlplayer.automix.PlayableTrack
+import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.automix.analysis.AcousticSignatureExtractor
 import com.marco.mlplayer.automix.analysis.AcousticSignature
 import com.marco.mlplayer.automix.analysis.AnalysisInput
@@ -286,20 +287,31 @@ class DualDeckTransportCoordinator(
         incoming.volume = 0f
         if (abs(incoming.currentPosition - startIn) > CUE_TOLERANCE_MS) incoming.seekTo(startIn)
         incoming.playbackParameters = if (plan.beatLocked) PlaybackParameters(plan.tempoRatio, 1f) else userParameters
-        plan.bassSwapAtMs?.let { swapAt ->
-            val rampUs = plan.bassSwapRampMs * 1000
-            val swapInUs = plan.incomingTimeFor(swapAt) * 1000
-            outSink?.eq?.schedule(bass = EqAutomation(swapAt * 1000, 1f, 0f, rampUs), treble = null)
+        val swapAt = plan.bassSwapAtMs
+        val rampUs = plan.bassSwapRampMs * 1000
+        val swapInUs = swapAt?.let { plan.incomingTimeFor(it) * 1000 }
+        if (swapAt != null || plan.outFilter != null) {
+            outSink?.eq?.schedule(
+                bass = swapAt?.let { EqAutomation(it * 1000, 1f, 0f, rampUs) },
+                treble = null,
+                sweep = plan.outFilter?.let { EqAutomation(plan.cueOutMs * 1000, 1f, 0f, plan.overlapMs * 1000) },
+                filter = plan.outFilter,
+            )
+        }
+        if (swapInUs != null || plan.inFilter != null) {
             // The incoming song enters on its mids: highs open over the first
             // half, the bass arrives on the swap downbeat.
             val trebleOpens = plan.shape == MixShape.BASS_SWAP
+            val openUs = (plan.overlapMs * plan.tempoRatio * 500).toLong()
             inSink?.eq?.schedule(
-                bass = EqAutomation(swapInUs, 0f, 1f, (rampUs * plan.tempoRatio).toLong()),
-                treble = if (trebleOpens) {
+                bass = swapInUs?.let { EqAutomation(it, 0f, 1f, (rampUs * plan.tempoRatio).toLong()) },
+                treble = if (swapInUs != null && trebleOpens) {
                     EqAutomation(plan.cueInMs * 1000, 0f, 1f, (swapInUs - plan.cueInMs * 1000).coerceAtLeast(1L))
                 } else {
                     null
                 },
+                sweep = plan.inFilter?.let { EqAutomation(plan.cueInMs * 1000, 0f, 1f, openUs.coerceAtLeast(1L)) },
+                filter = plan.inFilter,
             )
         }
         if (plan.beatLocked) {
@@ -568,12 +580,21 @@ class DualDeckTransportCoordinator(
             bars = plan.bars,
             style = plan.style,
             keyPair = plan.keyPair,
-            note = if (plan.beatLocked) null else noBeatmixReason(outro, intro),
+            note = listOfNotNull(
+                if (plan.beatLocked) null else noBeatmixReason(context.outgoingSignature, context.incomingSignature),
+                plan.outFilter?.let { "Filtro DJ: ${it.label}" },
+            ).joinToString("\n").ifEmpty { null },
         )
     }
 
     /** Perché il passaggio non è a tempo, da mostrare nel popup. */
-    private fun noBeatmixReason(outro: WindowAnalysis?, intro: WindowAnalysis?): String {
+    private fun noBeatmixReason(outSignature: AcousticSignature?, inSignature: AcousticSignature?): String {
+        if (outSignature == null || inSignature == null) {
+            val which = if (inSignature == null) "in entrata" else "in uscita"
+            return "Non a tempo: analisi del brano $which non finita o non riuscita"
+        }
+        val outro = outSignature.outro
+        val intro = inSignature.intro
         val out = (outro?.grid?.confidence ?: 0f) >= BPM_DISPLAY_CONFIDENCE
         val incoming = (intro?.grid?.confidence ?: 0f) >= BPM_DISPLAY_CONFIDENCE
         return when {
@@ -589,13 +610,13 @@ class DualDeckTransportCoordinator(
             is MixBypass -> "bypass (${decision.reason})"
             is MixPlan -> describe(decision)
         }
-        Log.i(TAG, "Plan '${outgoing.title}' -> '${incoming.title}': $detail")
+        AppLog.i(TAG, "Plan '${outgoing.title}' -> '${incoming.title}': $detail")
     }
 
     private fun describe(plan: MixPlan) =
         "${plan.style} ${plan.shape} out=${plan.cueOutMs}ms in=${plan.cueInMs}ms len=${plan.overlapMs}ms " +
             "tempo=${plan.tempoRatio} bpm=${plan.bpm} keys=${plan.keyPair} bassSwap=${plan.bassSwapAtMs} " +
-            "vocalSafe=${plan.vocalSafe}"
+            "vocalSafe=${plan.vocalSafe} bars=${plan.bars} filtro=${plan.outFilter?.label}"
 
     /**
      * Keeps the summed level on a straight line from the outgoing song's own

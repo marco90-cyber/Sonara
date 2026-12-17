@@ -246,7 +246,7 @@ class AudioEngine(
     /** Le righe del testo sincronizzato: AutoMix evita di sovrapporre due voci. */
     private suspend fun vocalSpans(t: PlayableTrack, durationMs: Long): List<VocalSpan>? {
         val lyrics = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            LyricsProvider.Lrclib.fetch(LyricsQuery(t.title, t.artist, "", (durationMs / 1000).toInt()))
+            LyricsProvider.Lrclib.fetch(LyricsQuery(t.title, t.artist, "", (durationMs / 1000).toInt(), sameDuration = true))
         } ?: return null
         if (!lyrics.synced) return null
         val lines = lyrics.lines.filter { it.text.isNotBlank() && it.start >= 0 }.sortedBy { it.start }

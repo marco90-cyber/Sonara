@@ -14,6 +14,8 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.IOException
+import com.marco.mlplayer.util.AppLog
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -36,6 +38,7 @@ class AcousticSignatureExtractor(
         }.onFailure { Log.w(TAG, "Beat model not loaded", it) }.getOrNull()
     }
     private val attempts = ConcurrentHashMap<String, Int>()
+    private val retryAt = ConcurrentHashMap<String, Long>()
     private val store = AcousticSignatureStore(File(context.filesDir, "automix"))
     private val scope = CoroutineScope(
         SupervisorJob() + // Sonara: due brani insieme e priorità quasi normale (in background Android li rallenta molto).
@@ -56,16 +59,22 @@ class AcousticSignatureExtractor(
 
     fun request(key: String, track: PlayableTrack, input: AnalysisInput, windowMs: Long = WINDOW_MS) {
         if (key in failed || key in inFlight || store.get(key) != null) return
+        if (System.currentTimeMillis() < (retryAt[key] ?: 0L)) return
         if (!inFlight.add(key)) return
         scope.launch {
             try {
                 val signature = withTimeoutOrNull(if (windowMs > WINDOW_MS) DJ_ANALYSIS_TIMEOUT_MS else ANALYSIS_TIMEOUT_MS) {
                     analyze(key, track, input, windowMs)
                 }
-                if (signature != null) store.put(signature) else markFailed(key)
+                if (signature != null) {
+                    store.put(signature)
+                } else {
+                    AppLog.w(TAG, "Analisi di '${track.title}' non riuscita (tempo scaduto o audio vuoto)")
+                    markFailed(key)
+                }
             } catch (error: Throwable) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
-                Log.w(TAG, "Analysis failed for '${track.title}'", error)
+                AppLog.w(TAG, "Analisi di '${track.title}' non riuscita", error)
                 markFailed(key)
             } finally {
                 inFlight -= key
@@ -75,7 +84,9 @@ class AcousticSignatureExtractor(
 
     /** Una rete lenta non deve condannare il brano: si riprova fino a [MAX_ATTEMPTS] volte. */
     private fun markFailed(key: String) {
-        if (attempts.merge(key, 1, Int::plus)!! >= MAX_ATTEMPTS) failed += key
+        val count = attempts.merge(key, 1, Int::plus)!!
+        retryAt[key] = System.currentTimeMillis() + count * RETRY_DELAY_MS
+        if (count >= MAX_ATTEMPTS) failed += key
     }
 
     private fun window(window: PcmWindowDecoder.Window, dj: Boolean): WindowAnalysis {
@@ -94,9 +105,16 @@ class AcousticSignatureExtractor(
             val durationMs = decoder.durationMs.takeIf { it > 0L } ?: track.durationMs ?: return null
             // il testo sincronizzato si scarica mentre si decodifica
             val vocals = scope.async(Dispatchers.IO) { vocalSpans(track, durationMs) }
-            val intro = decoder.decode(0L, windowMs)?.let { window(it, windowMs > WINDOW_MS) }
-            val outroStart = (durationMs - windowMs).coerceAtLeast(0L)
-            val outro = decoder.decode(outroStart, windowMs)?.let { window(it, windowMs > WINDOW_MS) }
+            val lastAttempt = (attempts[key] ?: 0) >= MAX_ATTEMPTS - 1
+            fun read(from: Long): WindowAnalysis? {
+                val decoded = decoder.decode(from, windowMs) ?: return null
+                val got = (decoded.startMs - from + decoded.pcm.size * 1000.0 / decoded.sampleRate).toLong()
+                val expected = minOf(windowMs, durationMs - from)
+                if (got < expected * 9 / 10 - 2_000 && !lastAttempt) throw IOException("audio incompleto: $got di $expected ms")
+                return window(decoded, windowMs > WINDOW_MS)
+            }
+            val intro = read(0L)
+            val outro = read((durationMs - windowMs).coerceAtLeast(0L))
             if (intro == null && outro == null) {
                 vocals.cancel()
                 return null
@@ -109,7 +127,7 @@ class AcousticSignatureExtractor(
                 vocals = vocals.await(),
             )
         }
-        Log.i(
+        AppLog.i(
             TAG,
             "'${track.title}' in ${System.currentTimeMillis() - started}ms: " +
                 "intro=${signature.intro?.describe()} outro=${signature.outro?.describe()} " +
@@ -134,6 +152,7 @@ class AcousticSignatureExtractor(
         private const val DJ_ANALYSIS_TIMEOUT_MS = 150_000L
         private const val ANALYSIS_TIMEOUT_MS = 60_000L
         private const val MAX_ATTEMPTS = 3
+        private const val RETRY_DELAY_MS = 8_000L
         private const val TAG = "AutoMixAnalysis"
     }
 }

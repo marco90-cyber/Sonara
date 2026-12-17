@@ -40,12 +40,22 @@ class EqAutomation(val atUs: Long, val from: Float, val to: Float, val rampUs: L
  * so a schedule survives seeks and pre-buffered audio lands on the right side.
  */
 class DeckEqStage {
-    private class Command(val bass: EqAutomation?, val treble: EqAutomation?, val restoreUs: Long = NONE)
+    private class Command(
+        val bass: EqAutomation?,
+        val treble: EqAutomation?,
+        val restoreUs: Long = NONE,
+        val sweep: EqAutomation? = null,
+        val filter: DjFilter? = null,
+    )
 
     private val command = AtomicReference<Command?>(null)
     private var seen: Command? = null
     private var bass: EqAutomation? = null
     private var treble: EqAutomation? = null
+    private var sweep: EqAutomation? = null
+    private var filter: DjFilter? = null
+    private var sweepLevel = 1f
+    private val color = Biquad()
     private var bassLevel = 1f
     private var trebleLevel = 1f
     /** 0 = dry signal, 1 = filtered path; slewed so engaging and releasing never step. */
@@ -55,8 +65,8 @@ class DeckEqStage {
     private val lowPass = Biquad()
 
     /** Replaces both bands' automation; a null band stays open. */
-    fun schedule(bass: EqAutomation?, treble: EqAutomation?) {
-        command.set(Command(bass, treble))
+    fun schedule(bass: EqAutomation?, treble: EqAutomation?, sweep: EqAutomation? = null, filter: DjFilter? = null) {
+        command.set(Command(bass, treble, sweep = sweep, filter = filter))
     }
 
     /** Opens both bands from wherever they are now, without a step. */
@@ -73,6 +83,7 @@ class DeckEqStage {
     fun resetFilter() {
         highPass.reset()
         lowPass.reset()
+        color.reset()
     }
 
     /** Processes interleaved native-order Float32 in place. [mediaUs] is the first frame's media time. */
@@ -84,6 +95,8 @@ class DeckEqStage {
                 requested == null -> {
                     bass = null
                     treble = null
+                    sweep = null
+                    sweepLevel = 1f
                     bassLevel = 1f
                     trebleLevel = 1f
                     engagement = 0f
@@ -91,14 +104,19 @@ class DeckEqStage {
                 requested.restoreUs != NONE -> {
                     bass = EqAutomation(mediaUs, bassLevel, 1f, requested.restoreUs)
                     treble = EqAutomation(mediaUs, trebleLevel, 1f, requested.restoreUs)
+                    sweep = sweep?.let { EqAutomation(mediaUs, sweepLevel, 1f, requested.restoreUs) }
                 }
                 else -> {
                     bass = requested.bass
                     treble = requested.treble
+                    sweep = requested.sweep?.takeIf { requested.filter != null }
+                    filter = requested.filter
+                    color.invalidate()
+                    color.reset()
                 }
             }
         }
-        if (bass == null && treble == null) return
+        if (bass == null && treble == null && sweep == null) return
         // An offset the sink never reported would put every buffer past the
         // automation; pass through instead of cutting for no reason.
         if (channelCount !in 1..2 || sampleRate <= 0 || mediaUs !in 0L..MAX_MEDIA_US) return
@@ -106,6 +124,7 @@ class DeckEqStage {
             rate = sampleRate
             highPass.invalidate()
             lowPass.invalidate()
+            color.invalidate()
             resetFilter()
         }
         val samples = output.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -117,17 +136,26 @@ class DeckEqStage {
             val timeUs = mediaUs + (frame * usPerFrame).toLong()
             val bassNow = bass?.levelAt(timeUs) ?: 1f
             val trebleNow = treble?.levelAt(timeUs) ?: 1f
-            val wanted = if (needsFilter(bass, bassNow, timeUs) || needsFilter(treble, trebleNow, timeUs)) 1f else 0f
+            val sweepNow = sweep?.levelAt(timeUs) ?: 1f
+            val wanted = if (needsFilter(bass, bassNow, timeUs) || needsFilter(treble, trebleNow, timeUs) ||
+                needsFilter(sweep, sweepNow, timeUs)) 1f else 0f
             engagement = if (wanted > engagement) minOf(wanted, engagement + engageStep) else maxOf(wanted, engagement - engageStep)
             if (frame % COEFFICIENT_BLOCK == 0) {
                 highPass.tune(sampleRate, BASS_OPEN_HZ * (BASS_CUT_HZ / BASS_OPEN_HZ).pow(1.0 - bassNow), highPass = true)
                 lowPass.tune(sampleRate, TREBLE_OPEN_HZ * (TREBLE_CUT_HZ / TREBLE_OPEN_HZ).pow(1.0 - trebleNow), highPass = false)
+                filter?.let {
+                    val amount = 1.0 - sweepNow
+                    val open = if (it.highPass) SWEEP_LOW_HZ else TREBLE_OPEN_HZ
+                    val q = BUTTERWORTH_Q + (it.q - BUTTERWORTH_Q) * amount
+                    color.tune(sampleRate, open * (it.targetHz / open).pow(amount), it.highPass, q)
+                }
             }
             for (channel in 0 until channelCount) {
                 val index = base + frame * channelCount + channel
                 val x = samples.get(index).toDouble()
                 // Filters run even while dry so they are settled when a cut begins.
-                val y = lowPass.process(channel, highPass.process(channel, x))
+                var y = lowPass.process(channel, highPass.process(channel, x))
+                if (sweep != null) y = color.process(channel, y)
                 if (engagement > 0f) samples.put(index, (x + engagement * (y - x)).toFloat())
             }
         }
@@ -135,10 +163,12 @@ class DeckEqStage {
         bassLevel = bass?.levelAt(endUs) ?: 1f
         trebleLevel = treble?.levelAt(endUs) ?: 1f
         // Both bands open again after their automation: back to idle and bit-exact.
-        val settled = listOfNotNull(bass, treble).all { it.settlesOpen && endUs >= it.atUs + it.rampUs }
+        sweepLevel = sweep?.levelAt(endUs) ?: 1f
+        val settled = listOfNotNull(bass, treble, sweep).all { it.settlesOpen && endUs >= it.atUs + it.rampUs }
         if (settled && engagement == 0f) {
             bass = null
             treble = null
+            sweep = null
             if (command.compareAndSet(requested, null)) seen = null
             resetFilter()
         }
@@ -170,12 +200,12 @@ class DeckEqStage {
             z2.fill(0.0)
         }
 
-        fun tune(sampleRate: Int, cutoffHz: Double, highPass: Boolean) {
+        fun tune(sampleRate: Int, cutoffHz: Double, highPass: Boolean, q: Double = BUTTERWORTH_Q) {
             val hz = cutoffHz.coerceAtMost(sampleRate * 0.45)
             if (hz == tunedHz) return
             tunedHz = hz
             val w0 = 2.0 * PI * hz / sampleRate
-            val alpha = sin(w0) / sqrt(2.0)
+            val alpha = sin(w0) / (2.0 * q)
             val cosW0 = cos(w0)
             val a0 = 1.0 + alpha
             if (highPass) {
@@ -199,6 +229,8 @@ class DeckEqStage {
     }
 
     private companion object {
+        val BUTTERWORTH_Q = 1.0 / sqrt(2.0)
+        const val SWEEP_LOW_HZ = 20.0
         const val BASS_OPEN_HZ = 10.0
         const val BASS_CUT_HZ = 150.0
         const val TREBLE_OPEN_HZ = 20_000.0

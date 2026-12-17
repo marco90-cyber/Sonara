@@ -12,7 +12,14 @@ import java.util.zip.InflaterInputStream
 import kotlin.math.abs
 
 /** Dati del brano usati per cercare il testo. */
-data class LyricsQuery(val title: String, val artist: String, val album: String, val durationSec: Int)
+data class LyricsQuery(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationSec: Int,
+    /** Solo testi della stessa versione (durata ±3 s): serve ad AutoMix, che usa i tempi. */
+    val sameDuration: Boolean = false,
+)
 
 /**
  * Fonti dei testi su internet. Idee e indirizzi presi da LastWave (GPL-3.0,
@@ -107,7 +114,8 @@ internal object Providers {
             Triple(title, artist, null),
         ).distinct()
         for ((t, a, al) in attempts) {
-            for (d in listOf(q.durationSec.takeIf { it > 0 }, null).distinct()) {
+            for (d in listOf(q.durationSec.takeIf { it > 0 }, null.takeUnless { q.sameDuration }).distinct()) {
+                if (d == null && q.sameDuration) continue
                 val body = Http.get(
                     Http.url(
                         "https://lrclib.net/api/get",
@@ -123,6 +131,7 @@ internal object Providers {
         val arr = JSONArray(body)
         val cands = (0 until arr.length()).map { arr.getJSONObject(it) }
             .filter { similar(it.optString("trackName"), title) && similar(it.optString("artistName"), artist) }
+            .filter { !q.sameDuration || abs(it.optDouble("duration", 0.0) - q.durationSec) <= 3 }
             .sortedWith(
                 compareBy<JSONObject>(
                     { if (it.optString("syncedLyrics").isBlank() || it.optString("syncedLyrics") == "null") 1 else 0 },

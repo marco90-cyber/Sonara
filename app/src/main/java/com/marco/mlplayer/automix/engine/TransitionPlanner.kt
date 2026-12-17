@@ -51,6 +51,9 @@ data class MixPlan(
     val outGrid: BeatGrid? = null,
     val inGrid: BeatGrid? = null,
     val bars: Int? = null,
+    /** Modalità DJ: filtri da console sui due deck. */
+    val outFilter: DjFilter? = null,
+    val inFilter: DjFilter? = null,
 ) : MixDecision {
     val endOutMs: Long get() = cueOutMs + overlapMs
 
@@ -106,7 +109,12 @@ object TransitionPlanner {
             ?.coerceIn(input.outgoingDurationMs - MAX_OUTRO_TRIM_MS, input.outgoingDurationMs)
             ?: input.outgoingDurationMs
         val inStart = intro?.audibleStartMs?.coerceIn(0L, MAX_INTRO_TRIM_MS) ?: 0L
-        return beatmix(input, outro, intro, outEnd, inStart) ?: fade(input, outro, intro, outEnd, inStart)
+        val plan = beatmix(input, outro, intro, outEnd, inStart) ?: fade(input, outro, intro, outEnd, inStart)
+        if (!input.settings.djMode || plan.overlapMs < MIN_FILTER_MS) return plan
+        return plan.copy(
+            outFilter = DjFilter.outgoing(input.outgoingSignature, input.incomingSignature, plan),
+            inFilter = DjFilter.incoming(input.outgoingSignature, input.incomingSignature, plan),
+        )
     }
 
     /**
@@ -118,7 +126,9 @@ object TransitionPlanner {
         if (candidate.bars <= 16) return true
         val outVocals = input.outgoingSignature?.vocals
         val inVocals = input.incomingSignature?.vocals
-        if (candidate.bars > 32 && (outVocals == null || inVocals == null)) return false
+        // senza testo, oltre 32 battute solo se entrambi sono dichiarati «Extended»
+        val extended = listOf(input.outgoing, input.incoming).all { it.title.contains("extended", ignoreCase = true) }
+        if (candidate.bars > 32 && (outVocals == null || inVocals == null) && !extended) return false
         val slack = DJ_INSTRUMENTAL_SLACK_BARS * barMs
         val outFree = outVocals == null || outVocals.none { it.endMs > candidate.cueOut + slack }
         val inFree = inVocals == null ||
@@ -175,7 +185,7 @@ object TransitionPlanner {
             ?.takeIf { it.second.clashMs <= MAX_BEATMIX_CLASH_MS }
         // DJ: il passaggio più lungo che intro e outro permettono.
         val best = if (dj) {
-            listOf(64, 32, 16, 8).firstNotNullOfOrNull { bestOf(listOf(it)) }
+            listOf(64, 48, 32, 24, 16, 8).firstNotNullOfOrNull { bestOf(listOf(it)) }
         } else {
             // Clashing keys get the shortest phrase so the two harmonies barely meet.
             bestOf(listOf(16, 8, 4).filter { it <= if (clash) 4 else preferred })
@@ -350,6 +360,7 @@ object TransitionPlanner {
     // Each bar earlier drops that much of the outgoing outro; four bars is a DJ-sized trade.
     private const val MAX_PHRASE_SEARCH_BARS = 4
     private const val MAX_INTRO_SKIP_BARS = 8
+    private const val MIN_FILTER_MS = 6_000L
     private const val DJ_PHRASE_SEARCH_BARS = 8
     private const val OFF_PHRASE_COST = 4.0
     private const val DJ_OFF_PHRASE_COST = 12.0
