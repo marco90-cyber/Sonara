@@ -228,6 +228,15 @@ class AudioEngine(
     /** Situazione del passaggio, per l'etichetta e il popup del lettore. */
     val autoMixTelemetry get() = coordinator.telemetry
 
+    val appContext: Context get() = app
+
+    /** Brano della coda e sorgente con cui il popup di AutoMix ne disegna l'onda. */
+    fun waveformSource(title: String, artist: String): Pair<MediaItem, androidx.media3.datasource.DataSource.Factory>? {
+        val i = queue.indexOfFirst { it.title == title && it.artist == artist }
+        if (i < 0 || i >= player.mediaItemCount) return null
+        return player.getMediaItemAt(i) to YtDataSource.factory(app, settings.cacheMb)
+    }
+
     private fun syncAutoMix() {
         autoMixPrefs.update(settings.autoMix, settings.autoMixSeconds, settings.autoMixBassSwap)
         mixHandler.removeCallbacks(mixTick)

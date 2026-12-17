@@ -154,7 +154,7 @@ fun NowPlayingPage(env: AppEnv) {
     val mixUi = remember { AutoMixPopupState() }
     val mixProgress = PlayProgress(pos, dur)
     val mixKey = t?.let { autoMixIdentity(it.id, it.title, it.artist) }.orEmpty()
-    AutoMixPopupHost(mixUi, mix, mixProgress, mixKey)
+    AutoMixPopupHost(mixUi, mix, mixProgress, mixKey, e)
 
     Column(
         Modifier.fillMaxSize()

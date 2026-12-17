@@ -3,6 +3,7 @@
 package com.marco.mlplayer.ui.automix
 
 import android.os.SystemClock
+import com.marco.mlplayer.audio.AudioEngine
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloat
@@ -140,6 +141,7 @@ internal fun AutoMixPopupHost(
     telemetry: DeckBlendTelemetry,
     progress: PlayProgress,
     trackKey: String,
+    engine: AudioEngine,
 ) {
     LaunchedEffect(telemetry.phase, telemetry.view, trackKey) {
         if (telemetry.phase == BlendPhase.BLENDING) {
@@ -174,11 +176,14 @@ internal fun AutoMixPopupHost(
     }
 
     val shown = ui.shownTelemetry(telemetry, trackKey)
+    val preview = shown.view?.let { rememberAutoMixWaveforms(it, engine) }
     var lastShown by remember { mutableStateOf<DeckBlendTelemetry?>(null) }
+    var lastPreview by remember { mutableStateOf<AutoMixWaveformPreview?>(null) }
     var lastCompletedAtMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(shown, ui.isOpen, ui.completedAtMs) {
+    LaunchedEffect(shown, preview, ui.isOpen, ui.completedAtMs) {
         if (ui.isOpen && shown.view != null) {
             lastShown = shown
+            lastPreview = preview
             lastCompletedAtMs = ui.completedAtMs
         }
     }
@@ -196,6 +201,7 @@ internal fun AutoMixPopupHost(
     if (!transition.currentState && !transition.targetState && !transition.isRunning) return
     val activeShown = shown.takeIf { it.view != null && available && ui.isOpen }
     val presented = activeShown ?: lastShown ?: return
+    val presentedPreview = (if (activeShown != null) preview else lastPreview) ?: return
     val presentedCompletedAtMs = if (activeShown != null) ui.completedAtMs else lastCompletedAtMs
 
     Popup(
@@ -292,6 +298,7 @@ internal fun AutoMixPopupHost(
                             }
                             AutoMixPopupContent(
                                 telemetry = presented,
+                                preview = presentedPreview,
                                 progress = progress,
                                 completedAtMs = presentedCompletedAtMs,
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -307,11 +314,12 @@ internal fun AutoMixPopupHost(
 @Composable
 private fun AutoMixPopupContent(
     telemetry: DeckBlendTelemetry,
+    preview: AutoMixWaveformPreview,
     progress: PlayProgress,
     completedAtMs: Long,
     modifier: Modifier,
 ) {
-    val view = telemetry.view ?: return
+    val view = preview.view
     var nowMs by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
     LaunchedEffect(completedAtMs) {
         if (telemetry.phase == BlendPhase.MIX_COMPLETED && completedAtMs > 0L) {
@@ -343,5 +351,7 @@ private fun AutoMixPopupContent(
         playheadMs = head,
         modifier = modifier,
         status = status,
+        outgoingStatus = preview.outgoingStatus,
+        incomingStatus = preview.incomingStatus,
     )
 }

@@ -70,6 +70,8 @@ internal fun AutoMixDeckView(
     playheadMs: Double,
     modifier: Modifier = Modifier,
     status: String? = null,
+    outgoingStatus: WaveformPreviewStatus = WaveformPreviewStatus.READY,
+    incomingStatus: WaveformPreviewStatus = WaveformPreviewStatus.READY,
 ) {
     val head = animateFloatAsState(playheadMs.toFloat(), tween(80, easing = LinearEasing), label = "mixPlayhead")
     BoxWithConstraints(modifier) {
@@ -110,6 +112,10 @@ internal fun AutoMixDeckView(
                         drawMix(view)
                     }
                     Canvas(Modifier.fillMaxSize()) { drawPlayhead(view, head.value.toDouble()) }
+                    Column(Modifier.fillMaxSize()) {
+                        WaveformNotice(outgoingStatus, Modifier.weight(1f).fillMaxWidth())
+                        WaveformNotice(incomingStatus, Modifier.weight(1f).fillMaxWidth())
+                    }
                 }
                 if (!compact) DeckHeader(view.incoming)
                 Row(
@@ -190,6 +196,20 @@ private fun DeckMetrics(deck: MixDeckView) {
                 formatDuration(deck.durationMs),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal),
                 color = StudioContent.copy(alpha = 0.55f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WaveformNotice(status: WaveformPreviewStatus, modifier: Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        if (status == WaveformPreviewStatus.LOADING) {
+            Text(
+                "Preparo la forma d'onda…",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Normal),
+                color = StudioContent.copy(alpha = 0.55f),
+                modifier = Modifier.background(StudioPlot.copy(alpha = 0.9f), RoundedCornerShape(4.dp)).padding(8.dp),
             )
         }
     }
