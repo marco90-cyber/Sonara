@@ -25,12 +25,18 @@ data class AutoMixSettings(
     val thermalProfile: ThermalProfile = ThermalProfile.BALANCED,
 )
 
-/** In Sonara c'è solo l'interruttore: gli altri valori sono quelli predefiniti di LastWave. */
+/** Stato delle impostazioni visto dal motore: lo aggiorna AudioEngine. */
 class AutoMixPreferences {
     private val state = MutableStateFlow(AutoMixSettings())
     val settings: StateFlow<AutoMixSettings> = state
 
-    fun setAutoMixEnabled(enabled: Boolean) {
-        state.value = state.value.copy(autoMixEnabled = enabled)
+    /** [seconds] sotto 12 vuol dire durata automatica. */
+    fun update(enabled: Boolean, seconds: Int, bassSwap: Boolean) {
+        state.value = state.value.copy(
+            autoMixEnabled = enabled,
+            durationMode = if (seconds < 12) TransitionDurationMode.AUTO else TransitionDurationMode.MANUAL,
+            targetDurationSeconds = seconds.coerceIn(12, 30),
+            spectralFilterSweepsEnabled = bassSwap,
+        )
     }
 }

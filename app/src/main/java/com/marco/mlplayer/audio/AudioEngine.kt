@@ -225,8 +225,11 @@ class AudioEngine(
         }
     }
 
+    /** Situazione del passaggio, per l'etichetta e il popup del lettore. */
+    val autoMixTelemetry get() = coordinator.telemetry
+
     private fun syncAutoMix() {
-        autoMixPrefs.setAutoMixEnabled(settings.autoMix)
+        autoMixPrefs.update(settings.autoMix, settings.autoMixSeconds, settings.autoMixBassSwap)
         mixHandler.removeCallbacks(mixTick)
         mixHandler.post(mixTick)
     }
@@ -256,7 +259,7 @@ class AudioEngine(
 
     /** Un giro di AutoMix: prepara il deck in attesa e passa la situazione al motore. True se serve un passo fitto. */
     private fun mixStep(): Boolean {
-        autoMixPrefs.setAutoMixEnabled(settings.autoMix)
+        autoMixPrefs.update(settings.autoMix, settings.autoMixSeconds, settings.autoMixBassSwap)
         coordinator.setBaseVolume(settings.volume)
         coordinator.updateHardwareBypassState(
             settings.directOutput || settings.usbExclusive || settings.bitPerfect || Connect.active != null || player.pauseAtEndOfMediaItems
@@ -291,7 +294,7 @@ class AudioEngine(
     private fun playable(t: Track) = PlayableTrack(
         title = t.title,
         artist = t.artist,
-        artworkUrl = t.coverUrl,
+        artworkUrl = t.coverUrl.ifBlank { library.trackCoverFile(t)?.let { Uri.fromFile(it).toString() }.orEmpty() },
         videoId = Yt.itemOf(t)?.videoId,
         durationMs = t.durationMs.takeIf { it > 0 },
     )

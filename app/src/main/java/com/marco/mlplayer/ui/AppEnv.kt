@@ -150,6 +150,7 @@ class AppEnv(val app: MLPlayerApp) {
 
     /** Menu ⋮ del brano (Testo, Copertina, Modifica tag). */
     var showTrackMenu by mutableStateOf(false)
+    var autoMixDurationDialog by mutableStateOf(false)
 
     /** Brano su cui lavorano le pagine Copertina e Modifica tag. */
     var editTrack by mutableStateOf<Track?>(null)

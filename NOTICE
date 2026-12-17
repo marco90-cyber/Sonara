@@ -1,6 +1,6 @@
 MLPlayer - avvisi di terze parti
 
-AutoMix (app/src/main/java/com/marco/mlplayer/automix e relativi test) è copiato da LastWave
+AutoMix (app/src/main/java/com/marco/mlplayer/automix, ui/automix e relativi test) è copiato da LastWave
 (https://github.com/Clash-Projects/LastWave-native, commit fcba20c), GPL-3.0, adattato a Sonara.
 
 Tryptify (https://github.com/tryptz/Tryptify) - GPL-3.0

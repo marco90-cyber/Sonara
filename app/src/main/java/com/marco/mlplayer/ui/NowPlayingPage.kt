@@ -73,6 +73,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import com.marco.mlplayer.ui.automix.AutoMixBadge
+import com.marco.mlplayer.ui.automix.AutoMixPopupHost
+import com.marco.mlplayer.ui.automix.AutoMixPopupState
+import com.marco.mlplayer.ui.automix.PlayProgress
+import com.marco.mlplayer.ui.automix.autoMixIdentity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -143,6 +149,12 @@ fun NowPlayingPage(env: AppEnv) {
             delay(250)
         }
     }
+
+    val mix by e.autoMixTelemetry.collectAsState()
+    val mixUi = remember { AutoMixPopupState() }
+    val mixProgress = PlayProgress(pos, dur)
+    val mixKey = t?.let { autoMixIdentity(it.id, it.title, it.artist) }.orEmpty()
+    AutoMixPopupHost(mixUi, mix, mixProgress, mixKey)
 
     Column(
         Modifier.fillMaxSize()
@@ -341,10 +353,15 @@ fun NowPlayingPage(env: AppEnv) {
                     enabled = t != null,
                     modifier = Modifier.fillMaxWidth().height(28.dp),
                 )
-                Row(Modifier.fillMaxWidth()) {
-                    val shown = if (drag >= 0f) (drag * dur).toLong() else pos
-                    Text(mmss(shown), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    Text(if (dur > 0) mmss(dur) else "--:--", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Row(Modifier.fillMaxWidth()) {
+                        val shown = if (drag >= 0f) (drag * dur).toLong() else pos
+                        Text(mmss(shown), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        Text(if (dur > 0) mmss(dur) else "--:--", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    }
+                    if (mixUi.canOpen(mix, mixProgress, mixKey)) {
+                        AutoMixBadge(mixUi, onClick = { fb.tapScreen(); mixUi.open(mix, mixProgress, mixKey) })
+                    }
                 }
             }
 

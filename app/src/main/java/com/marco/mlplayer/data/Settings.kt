@@ -133,6 +133,10 @@ class Settings(context: Context) {
 
     /** AutoMix: i brani si sovrappongono, a ritmo quando i tempi sono vicini. */
     var autoMix by BoolPref(sp, "automix", false)
+    /** Durata del passaggio di AutoMix in secondi: 11 = automatica, 12..30 fissa. */
+    var autoMixSeconds by IntPref(sp, "automix_seconds", 11)
+    /** Scambio dei bassi a tempo durante il passaggio. */
+    var autoMixBassSwap by BoolPref(sp, "automix_bass_swap", true)
 
     // Testi
     /** Animazione del testo: 0 = classico, 1 = Flow, 2 = Halo, 3 = Letter Motion. */

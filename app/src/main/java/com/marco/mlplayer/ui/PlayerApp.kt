@@ -193,6 +193,7 @@ fun PlayerApp(env: AppEnv) {
                 }
 
                 if (env.showQueue) QueueSheet(env)
+                if (env.autoMixDurationDialog) AutoMixDurationDialog(env)
                 env.durationCheck?.let { DurationCheckSheet(env, it) }
                 if (env.showTrackMenu && env.engine.currentTrack != null) TrackMenuSheet(env)
 

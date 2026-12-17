@@ -234,7 +234,7 @@ fun AppEnv.folderActionScreen(uri: String): MenuScreen = MenuScreen(folderName(u
 
 fun AppEnv.playbackScreen(): MenuScreen = MenuScreen("Riproduzione") {
     val repeatLabels = listOf("No", "Tutto", "Brano")
-    listOf(
+    listOfNotNull(
         toggleItem("Mescola", engine.shuffleOn) { engine.toggleShuffle() },
         MenuItem("Ripeti", value = repeatLabels[engine.repeatMode.coerceIn(0, 2)]) { engine.cycleRepeat() },
         toggleItem(
@@ -249,6 +249,14 @@ fun AppEnv.playbackScreen(): MenuScreen = MenuScreen("Riproduzione") {
             "AutoMix", settings.autoMix,
             sub = "I brani si sovrappongono, a ritmo se i tempi sono vicini · attivandolo si spengono Uscita diretta, USB esclusiva, bit-perfect e ripetizione del brano, e viceversa"
         ) { engine.setAutoMix(it) },
+        if (settings.autoMix) MenuItem(
+            "Durata del passaggio",
+            value = autoMixDurationLabel(settings.autoMixSeconds),
+        ) { autoMixDurationDialog = true } else null,
+        if (settings.autoMix) toggleItem(
+            "Scambio dei bassi", settings.autoMixBassSwap,
+            sub = "Passa i bassi da un brano all'altro sul tempo, così le due linee di basso non si sommano"
+        ) { settings.autoMixBassSwap = it } else null,
         toggleItem(
             "Radio infinita", settings.infiniteRadio,
             sub = "Quando la coda sta finendo, accoda brani simili da YouTube Music (non con Casuale o Ripeti)"
