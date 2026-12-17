@@ -161,7 +161,7 @@ object TransitionPlanner {
         fun bestOf(lengths: List<Int>) = lengths.flatMap { bars ->
             val overlap = bars * barMs
             val latest = outGrid.downbeatAtOrBefore(outEnd - overlap)
-            val cueOuts = (0..MAX_PHRASE_SEARCH_BARS).map { latest - it * barMs }
+            val cueOuts = (0..if (dj) DJ_PHRASE_SEARCH_BARS else MAX_PHRASE_SEARCH_BARS).map { latest - it * barMs }
                 .filter { it >= outro.startMs && it >= input.outgoingDurationMs * 0.5 }
             cueIns(inGrid, intro, inStart, overlap * ratio).flatMap { cueIn ->
                 cueOuts.map { cueOut ->
@@ -250,10 +250,18 @@ object TransitionPlanner {
             candidate.barsBack * LOST_BAR_COST -
             (preferredBars / candidate.bars - 1) * SHORTER_PHRASE_COST -
             vocals.clashMs / 1000.0 * CLASH_COST_PER_SECOND -
+            (offPhrase(outro, candidate.cueOut, bar) + offPhrase(intro, candidate.cueIn, bar * ratio)) *
+            (if (input.settings.djMode) DJ_OFF_PHRASE_COST else OFF_PHRASE_COST) -
             (if (vocals.cutsLine) CUT_LINE_COST else 0.0) -
             (if (vocals.hidesEntry) HIDDEN_ENTRY_COST else 0.0) -
             (candidate.cueIn - intro.startMs).coerceAtLeast(0.0) / bar * SKIPPED_INTRO_BAR_COST
         return Verdict(total, vocals.clashMs, vocals.cutsLine, vocals.known)
+    }
+
+    /** 1 se [ms] non cade a gruppi di 8 battute dal cambio di sezione più netto della finestra. */
+    private fun offPhrase(window: WindowAnalysis, ms: Double, barMs: Double): Int {
+        val anchor = window.phrases.maxByOrNull { abs(it.shiftDb) } ?: return 0
+        return if (((ms - anchor.ms) / barMs).roundToLong().mod(8L) == 0L) 0 else 1
     }
 
     private fun fade(
@@ -342,6 +350,9 @@ object TransitionPlanner {
     // Each bar earlier drops that much of the outgoing outro; four bars is a DJ-sized trade.
     private const val MAX_PHRASE_SEARCH_BARS = 4
     private const val MAX_INTRO_SKIP_BARS = 8
+    private const val DJ_PHRASE_SEARCH_BARS = 8
+    private const val OFF_PHRASE_COST = 6.0
+    private const val DJ_OFF_PHRASE_COST = 12.0
     private const val MAX_BEATMIX_CLASH_MS = 1_500.0
     // Score weights, in "dB of phrase change" so each trades off against phrasing.
     private const val PHRASE_SCORE_CAP = 8.0

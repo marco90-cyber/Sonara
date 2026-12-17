@@ -124,6 +124,15 @@ dependencies {
     // analisi dei brani di AutoMix salvata su disco
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
+    // rete neurale Beat This! per battiti e battute (MIT)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.20.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+}
+
+// nei test sul computer serve la libreria desktop, non quella Android
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
 }

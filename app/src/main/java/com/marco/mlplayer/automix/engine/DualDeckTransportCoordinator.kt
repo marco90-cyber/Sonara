@@ -198,7 +198,7 @@ class DualDeckTransportCoordinator(
             return
         }
         // le analisi lunghe della modalità DJ si salvano a parte
-        val mode = if (settings.djMode) "#dj2" else ""
+        val mode = if (settings.djMode) "#djbt" else "#bt"
         val outKey = analysisKey(currentItem) + mode
         val inKey = analysisKey(nextItem) + mode
         val pair = "$outKey>$inKey"
@@ -212,8 +212,6 @@ class DualDeckTransportCoordinator(
             requestAnalysis(outKey, current, currentItem)
             requestAnalysis(inKey, next, nextItem)
         }
-        if (tick.positionMs < tick.durationMs / 4 && remaining > LOOK_AHEAD_MS) return
-
         val outSignature = analyzer.signature(outKey)
         val inSignature = analyzer.signature(inKey)
         // Mid-glide after a beatmix the deck runs at the matched tempo, not the user's.
@@ -495,7 +493,7 @@ class DualDeckTransportCoordinator(
     private fun requestAnalysis(key: String, track: PlayableTrack, item: MediaItem) {
         if (analyzer.isSettled(key)) return
         val input = analysisInput?.invoke(item) ?: return
-        val window = if (key.endsWith("#dj2")) AcousticSignatureExtractor.DJ_WINDOW_MS else AcousticSignatureExtractor.WINDOW_MS
+        val window = if (key.endsWith("#djbt")) AcousticSignatureExtractor.DJ_WINDOW_MS else AcousticSignatureExtractor.WINDOW_MS
         analyzer.request(key, track, input, window)
     }
 
@@ -736,26 +734,26 @@ class DualDeckTransportCoordinator(
             const val MAX_SEEKS = 3
             const val MAX_SEEK_LATENCY_MS = 400.0
             const val SEEK_WINDOW_PROGRESS = 0.15f
-            const val RELEASE_PROGRESS = 0.9f
+            const val RELEASE_PROGRESS = 0.97f
             const val DEADBAND_MS = 4.0
             const val CORRECTION_HORIZON_MS = 1_500.0
-            const val MAX_NUDGE = 0.015
+            const val MAX_NUDGE = 0.025
             const val MIN_SPEED_STEP = 0.001f
             const val GIVE_UP_MS = 120.0
-            const val GIVE_UP_AFTER_MS = 4_000L
+            const val GIVE_UP_AFTER_MS = 10_000L
         }
     }
 
     companion object {
         private const val TAG = "AutoMix"
         private const val TICK_MS = 20L
-        /** Analysis starts at 25 % of the song or this close to its end. */
+        /** This close to the end analysis starts at once. */
         private const val LOOK_AHEAD_MS = 90_000L
         /** Pending analysis gives way to a safe plan once the song is this close to its end. */
         private const val DECIDE_BY_REMAINING_MS = 35_000L
         /** Beat-locked mixes start the silent incoming deck early to settle the lock. */
         private const val LOCK_LEAD_MS = 3_000L
-        private const val ANALYSIS_DELAY_MS = 3_000L
+        private const val ANALYSIS_DELAY_MS = 500L
         private const val FINE_TICK_LEAD_MS = 3_000L
         private const val CUE_TOLERANCE_MS = 40L
         private const val LATE_START_TOLERANCE_MS = 1_000L

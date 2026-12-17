@@ -157,7 +157,7 @@ private suspend fun loadWaveform(
                     bands.takeIf { it.isNotEmpty() }?.let {
                         WaveformWindow(
                             analysis.startMs, it,
-                            analysis.grid?.takeIf { grid -> grid.confidence >= 0.6f }?.bpm,
+                            null, // i BPM mostrati sono solo quelli usati dal motore
                             analysis.camelotKey?.takeIf { analysis.keyConfidence >= 0.5f },
                         )
                     }

@@ -28,6 +28,14 @@ class AcousticSignatureExtractor(
     /** Tempi delle righe cantate (inizio e fine) dal testo sincronizzato; null se non c'è. */
     private val lyricLines: suspend (PlayableTrack, Long) -> List<VocalSpan>?,
 ) {
+    /** Null se il modello non si carica: si torna al metodo a colpi. */
+    private val beatThis: BeatThis? by lazy {
+        runCatching {
+            fun asset(name: String) = context.assets.open("beat/$name").use { it.readBytes() }
+            BeatThis(asset("mel_spectrogram.onnx"), asset("beat_this_small.onnx"))
+        }.onFailure { Log.w(TAG, "Beat model not loaded", it) }.getOrNull()
+    }
+    private val attempts = ConcurrentHashMap<String, Int>()
     private val store = AcousticSignatureStore(File(context.filesDir, "automix"))
     private val scope = CoroutineScope(
         SupervisorJob() + // Sonara: due brani insieme e priorità quasi normale (in background Android li rallenta molto).
@@ -54,15 +62,30 @@ class AcousticSignatureExtractor(
                 val signature = withTimeoutOrNull(if (windowMs > WINDOW_MS) DJ_ANALYSIS_TIMEOUT_MS else ANALYSIS_TIMEOUT_MS) {
                     analyze(key, track, input, windowMs)
                 }
-                if (signature != null) store.put(signature) else failed += key
+                if (signature != null) store.put(signature) else markFailed(key)
             } catch (error: Throwable) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 Log.w(TAG, "Analysis failed for '${track.title}'", error)
-                failed += key
+                markFailed(key)
             } finally {
                 inFlight -= key
             }
         }
+    }
+
+    /** Una rete lenta non deve condannare il brano: si riprova fino a [MAX_ATTEMPTS] volte. */
+    private fun markFailed(key: String) {
+        if (attempts.merge(key, 1, Int::plus)!! >= MAX_ATTEMPTS) failed += key
+    }
+
+    private fun window(window: PcmWindowDecoder.Window, dj: Boolean): WindowAnalysis {
+        val beats = beatThis?.let { model ->
+            runCatching { model.track(BeatThis.resample(window.pcm, window.sampleRate)) }
+                .onFailure { Log.w(TAG, "Beat model failed", it) }.getOrNull()
+        }
+        // il resto dell'analisi lavora a circa 11 kHz
+        val half = FloatArray(window.pcm.size / 2) { (window.pcm[2 * it] + window.pcm[2 * it + 1]) / 2 }
+        return TrackAnalyzer.analyze(half, window.sampleRate / 2, window.startMs, dj, beats)
     }
 
     private suspend fun analyze(key: String, track: PlayableTrack, input: AnalysisInput, windowMs: Long): AcousticSignature? {
@@ -71,9 +94,9 @@ class AcousticSignatureExtractor(
             val durationMs = decoder.durationMs.takeIf { it > 0L } ?: track.durationMs ?: return null
             // il testo sincronizzato si scarica mentre si decodifica
             val vocals = scope.async(Dispatchers.IO) { vocalSpans(track, durationMs) }
-            val intro = decoder.decode(0L, windowMs)?.let { TrackAnalyzer.analyze(it.pcm, it.sampleRate, it.startMs, dj = windowMs > WINDOW_MS) }
+            val intro = decoder.decode(0L, windowMs)?.let { window(it, windowMs > WINDOW_MS) }
             val outroStart = (durationMs - windowMs).coerceAtLeast(0L)
-            val outro = decoder.decode(outroStart, windowMs)?.let { TrackAnalyzer.analyze(it.pcm, it.sampleRate, it.startMs, dj = windowMs > WINDOW_MS) }
+            val outro = decoder.decode(outroStart, windowMs)?.let { window(it, windowMs > WINDOW_MS) }
             if (intro == null && outro == null) {
                 vocals.cancel()
                 return null
@@ -108,8 +131,9 @@ class AcousticSignatureExtractor(
         const val WINDOW_MS = 40_000L
         /** Modalità DJ: 64 battute a 120-128 BPM sono circa due minuti. */
         const val DJ_WINDOW_MS = 140_000L
-        private const val DJ_ANALYSIS_TIMEOUT_MS = 90_000L
-        private const val ANALYSIS_TIMEOUT_MS = 30_000L
+        private const val DJ_ANALYSIS_TIMEOUT_MS = 150_000L
+        private const val ANALYSIS_TIMEOUT_MS = 60_000L
+        private const val MAX_ATTEMPTS = 3
         private const val TAG = "AutoMixAnalysis"
     }
 }

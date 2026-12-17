@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
  */
 class AnalysisInput(val factory: DataSource.Factory, val dataSpec: DataSpec)
 
-/** Decodes stretches of a stream to mono float PCM at ~11 kHz with exact media timestamps. */
+/** Decodes stretches of a stream to mono float PCM at ~22 kHz with exact media timestamps. */
 internal class PcmWindowDecoder(input: AnalysisInput) : Closeable {
     class Window(val pcm: FloatArray, val sampleRate: Int, val startMs: Double)
 
@@ -159,7 +159,7 @@ internal class PcmWindowDecoder(input: AnalysisInput) : Closeable {
     private companion object {
         const val CODEC_TIMEOUT_US = 10_000L
         const val MAX_IDLE_POLLS = 200
-        const val TARGET_RATE_HZ = 11_025.0
+        const val TARGET_RATE_HZ = 22_050.0
     }
 }
 
