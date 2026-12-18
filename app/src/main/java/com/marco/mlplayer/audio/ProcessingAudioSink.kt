@@ -256,6 +256,7 @@ class ProcessingAudioSink(
                 autoMixTaps.kicks.process(ready, outChannels, outRate, mediaUs)
                 autoMixTaps.eq.process(ready, outChannels, outRate, mediaUs)
                 autoMixTaps.level.process(ready, outChannels, outRate)
+                autoMixTaps.limiter.process(ready, outChannels, outRate)
             }
         }
         val out = pending!!

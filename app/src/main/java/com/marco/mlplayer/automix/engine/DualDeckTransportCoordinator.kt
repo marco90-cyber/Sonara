@@ -350,6 +350,8 @@ class DualDeckTransportCoordinator(
         }
         outSink?.level?.enabled = true
         inSink?.level?.enabled = true
+        outSink?.limiter?.enabled = true
+        inSink?.limiter?.enabled = true
         incoming.play()
         val started = Session(
             outgoing, incoming, plan, userParameters,
@@ -406,6 +408,10 @@ class DualDeckTransportCoordinator(
                 else 1f - HEADROOM_DIP * sin(progress * PI.toFloat())
             outgoing.volume = if (outgoingDone) 0f else (outGain * trim * headroom * baseVolume).coerceAtMost(1f)
             incoming.volume = (inGain * trim * headroom * baseVolume).coerceAtMost(1f)
+            // il tetto di ogni deck lascia spazio alla somma: tetto x (vol. uscente + vol. entrante) <= 1
+            val ceiling = (1f / (outgoing.volume + incoming.volume).coerceAtLeast(1f)).coerceIn(0.4f, 1f)
+            active.outgoingTaps?.limiter?.ceiling = ceiling
+            active.incomingTaps?.limiter?.ceiling = ceiling
             _telemetry.update { it.copy(blendProgress = progress) }
             if (!active.handedOver && (progress >= MixCurve.handOverPoint(active.plan.shape) || outgoingDone)) {
                 handOver(active)
@@ -492,6 +498,7 @@ class DualDeckTransportCoordinator(
         for (taps in listOfNotNull(active.outgoingTaps, active.incomingTaps)) {
             taps.kicks.enabled = false
             taps.level.enabled = false
+            taps.limiter.enabled = false
         }
     }
 
