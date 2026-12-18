@@ -50,9 +50,10 @@ data class DjFilter(val highPass: Boolean, val targetHz: Double, val q: Double) 
         private fun build(highPass: Boolean, own: Double, clash: Double, overlapMs: Long): DjFilter {
             val depth = (0.55 * own + 0.45 * clash).coerceIn(0.0, 1.0)
             val short = overlapMs < SHORT_MS
-            val q = if (short) 1.3 else 0.9
-            // passa-alto: da 400 a 2000 Hz; passa-basso: da 3000 a 600 Hz
-            val hz = if (highPass) 400.0 + 1_600.0 * depth else 3_000.0 - 2_400.0 * depth
+            // risonanza alta: è quella che fa il tipico «fischio» del filtro da console
+            val q = if (short) 3.2 else 2.4
+            // passa-alto: da 600 a 3000 Hz; passa-basso: da 2500 a 300 Hz
+            val hz = if (highPass) 600.0 + 2_400.0 * depth else 2_500.0 - 2_200.0 * depth
             return DjFilter(highPass, if (short) if (highPass) hz * 1.2 else hz * 0.8 else hz, q)
         }
 

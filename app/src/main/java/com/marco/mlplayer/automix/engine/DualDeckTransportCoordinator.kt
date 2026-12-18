@@ -324,7 +324,7 @@ class DualDeckTransportCoordinator(
             outSink?.eq?.schedule(
                 bass = swapAt?.let { EqAutomation(it * 1000, 1f, 0f, rampUs) },
                 treble = null,
-                sweep = plan.outFilter?.let { EqAutomation(plan.cueOutMs * 1000, 1f, 0f, plan.overlapMs * 1000) },
+                sweep = plan.outFilter?.let { EqAutomation(plan.cueOutMs * 1000, 1f, 0f, plan.overlapMs * 600) },
                 filter = plan.outFilter,
             )
         }
@@ -332,7 +332,7 @@ class DualDeckTransportCoordinator(
             // The incoming song enters on its mids: highs open over the first
             // half, the bass arrives on the swap downbeat.
             val trebleOpens = plan.shape == MixShape.BASS_SWAP
-            val openUs = (plan.overlapMs * plan.tempoRatio * 500).toLong()
+            val openUs = (plan.overlapMs * plan.tempoRatio * 600).toLong()
             inSink?.eq?.schedule(
                 bass = swapInUs?.let { EqAutomation(it, 0f, 1f, (rampUs * plan.tempoRatio).toLong()) },
                 treble = if (swapInUs != null && trebleOpens) {

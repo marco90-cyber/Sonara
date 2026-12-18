@@ -55,6 +55,7 @@ class DeckEqStage {
     private var sweep: EqAutomation? = null
     private var filter: DjFilter? = null
     private var sweepLevel = 1f
+    private var filterQ = BUTTERWORTH_Q
     private val color = Biquad()
     private var bassLevel = 1f
     private var trebleLevel = 1f
@@ -147,6 +148,7 @@ class DeckEqStage {
                     val amount = 1.0 - sweepNow
                     val open = if (it.highPass) SWEEP_LOW_HZ else TREBLE_OPEN_HZ
                     val q = BUTTERWORTH_Q + (it.q - BUTTERWORTH_Q) * amount
+                    filterQ = q
                     color.tune(sampleRate, open * (it.targetHz / open).pow(amount), it.highPass, q)
                 }
             }
@@ -155,7 +157,11 @@ class DeckEqStage {
                 val x = samples.get(index).toDouble()
                 // Filters run even while dry so they are settled when a cut begins.
                 var y = lowPass.process(channel, highPass.process(channel, x))
-                if (sweep != null) y = color.process(channel, y)
+                if (sweep != null) {
+                    y = color.process(channel, y)
+                    // la risonanza alza il picco: si compensa per non saturare
+                    y *= (1.0 - 0.14 * (filterQ - BUTTERWORTH_Q) * (1.0 - sweepNow)).coerceAtLeast(0.5)
+                }
                 if (engagement > 0f) samples.put(index, (x + engagement * (y - x)).toFloat())
             }
         }
