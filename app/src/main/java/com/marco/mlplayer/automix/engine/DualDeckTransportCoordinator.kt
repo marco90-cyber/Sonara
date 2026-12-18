@@ -712,6 +712,9 @@ class DualDeckTransportCoordinator(
         private var measuringSeek = false
         private var correctionMs = 0.0
         private var loggedCorrection = false
+        private var correctionKnown = false
+        private var startedMs = 0L
+        private var lastLogMs = 0L
 
         fun reset() {
             samples = 0
@@ -726,10 +729,18 @@ class DualDeckTransportCoordinator(
                 samples = 0
                 return
             }
+            val clock = SystemClock.elapsedRealtime()
+            if (startedMs == 0L) startedMs = clock
             updateCorrection()
             val error = incoming.currentPosition - plan.incomingTimeFor(outgoing.currentPosition) - correctionMs
             smoothed = if (samples == 0) error else smoothed * 0.7 + error * 0.3
             if (++samples < SETTLE_SAMPLES) return
+            // Senza i colpi di cassa reali l'errore è solo quello della griglia: aspetta di averli.
+            if (!correctionKnown && clock - startedMs < KICK_WAIT_MS) return
+            if (clock - lastLogMs > 2_000L) {
+                lastLogMs = clock
+                AppLog.i(TAG, "Sync: errore=${"%.0f".format(smoothed)}ms correzione=${"%.0f".format(correctionMs)}ms (${if (correctionKnown) "casse" else "griglia"}) seek=$seeks velocità=${"%.4f".format(lastSpeed)} avanzamento=${(progress * 100).toInt()}%")
+            }
             if (measuringSeek) {
                 // The outgoing deck kept moving while the seek refilled: that delay shows as a lag.
                 measuringSeek = false
@@ -741,6 +752,7 @@ class DualDeckTransportCoordinator(
                 samples = 0
                 measuringSeek = true
                 val target = incoming.currentPosition - smoothed + seekLatencyMs * plan.tempoRatio
+                AppLog.i(TAG, "Sync: salto ${"%.0f".format(-smoothed)}ms (seek ${seeks}/$MAX_SEEKS)")
                 incoming.seekTo(target.toLong().coerceAtLeast(0L))
                 return
             }
@@ -748,6 +760,7 @@ class DualDeckTransportCoordinator(
                 if (badSinceMs == 0L) badSinceMs = now
                 if (now - badSinceMs > GIVE_UP_AFTER_MS) {
                     Log.w(TAG, "Beat lock lost (${smoothed.toInt()}ms); continuing as a plain fade")
+                    AppLog.w(TAG, "Sync perso (${smoothed.toInt()}ms): prosegue come dissolvenza semplice")
                     givenUp = true
                 }
             } else {
@@ -768,8 +781,10 @@ class DualDeckTransportCoordinator(
             val inOffset = KickTiming.offsetMs(incomingKicks?.onsetsSince(0L), inGrid) ?: return
             val outOffset = KickTiming.offsetMs(outgoingKicks?.onsetsSince(0L), outGrid) ?: return
             correctionMs = inOffset - outOffset * plan.tempoRatio
+            correctionKnown = true
             if (!loggedCorrection) {
                 loggedCorrection = true
+                AppLog.i(TAG, "Sync: correzione casse ${"%.1f".format(correctionMs)}ms (in=${"%.1f".format(inOffset)} out=${"%.1f".format(outOffset)})")
                 Log.i(TAG, "Live kick correction ${"%.1f".format(correctionMs)}ms (in=${"%.1f".format(inOffset)} out=${"%.1f".format(outOffset)})")
             }
         }
@@ -782,17 +797,18 @@ class DualDeckTransportCoordinator(
 
         private companion object {
             const val SETTLE_SAMPLES = 8
-            const val SEEK_THRESHOLD_MS = 25.0
-            const val MAX_SEEKS = 3
+            const val KICK_WAIT_MS = 2_600L
+            const val SEEK_THRESHOLD_MS = 14.0
+            const val MAX_SEEKS = 6
             const val MAX_SEEK_LATENCY_MS = 400.0
-            const val SEEK_WINDOW_PROGRESS = 0.15f
+            const val SEEK_WINDOW_PROGRESS = 0.35f
             const val RELEASE_PROGRESS = 0.97f
-            const val DEADBAND_MS = 4.0
-            const val CORRECTION_HORIZON_MS = 1_500.0
-            const val MAX_NUDGE = 0.025
+            const val DEADBAND_MS = 2.5
+            const val CORRECTION_HORIZON_MS = 900.0
+            const val MAX_NUDGE = 0.03
             const val MIN_SPEED_STEP = 0.001f
             const val GIVE_UP_MS = 120.0
-            const val GIVE_UP_AFTER_MS = 10_000L
+            const val GIVE_UP_AFTER_MS = 16_000L
         }
     }
 
