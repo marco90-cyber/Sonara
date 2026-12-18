@@ -26,7 +26,7 @@ pubbliche di Spotify, Deezer e YouTube.
 
 ## Perché Sonara
 
-- **Niente account, niente pubblicità, niente video.** Si apre e si ascolta. Tutto gira sul telefono, senza server intermedi.
+- **Niente account, niente pubblicità, niente video.** Si apre e si ascolta. Tutto gira sul telefono, senza server intermedi. Se YouTube blocca la rete con «conferma di non essere un bot», un avviso apre YouTube per confermare e i token anti-bot (BotGuard, come in LastWave) si generano da soli.
 - **Un motore audio vero.** Il player e il DSP sono quelli di MLPlayer: motore nativo in C++, equalizzatore parametrico, AutoEQ, uscita adattiva, USB esclusiva, bit-perfect.
 - **Le tue playlist ovunque siano.** Incolla il link di una playlist pubblica di Spotify, Deezer o YouTube e la ritrovi in Sonara.
 - **Anche offline e in auto.** Download in una cartella a scelta, Android Auto, copia di riserva per ritrovare tutto dopo una reinstallazione.
@@ -41,7 +41,11 @@ Dal pulsante **Dispositivi** in alto nella Home comandi [Sonara per Windows](htt
 - Ricerca su YouTube Music con i filtri **Brani**, **Artisti**, **Album** e **Playlist**, e la scheda del primo risultato in evidenza.
 - **Home** con le ricerche recenti, i filtri di atmosfera (Relax, Energia…), **Radio per te**, gli ascoltati di recente, i suggerimenti dai tuoi ascolti (*Perché hai ascoltato…*, *Artisti per te*, *Preferiti da riascoltare*), la sezione **Importate**, **Generi e atmosfere**, nuove uscite, classifiche e i suggerimenti di YouTube Music. I gusti si calcolano sul telefono dagli ascolti (contati dopo 30 secondi), senza account.
 - Pagina di playlist, album e artista con copertina, **Riproduci**, **Casuale**, **Scarica** e segnalibro.
-- **AutoMix** (spento di default, in Impostazioni › Riproduzione): la fine di un brano si sovrappone all'inizio del successivo, a ritmo quando i tempi sono vicini. Motore di [LastWave](https://github.com/Clash-Projects/LastWave-native) (GPL-3.0).
+- **AutoMix** (spento di default, in Impostazioni › Riproduzione): la fine di un brano si sovrappone all'inizio del successivo, a ritmo quando i tempi sono vicini. Motore di [LastWave](https://github.com/Clash-Projects/LastWave-native) (GPL-3.0) con due deck, grafica delle forme d'onda e pulsante sempre visibile nel lettore (arancione mentre prepara il passaggio, arcobaleno quando è pronto; toccalo per i dettagli).
+  - **Modalità DJ**: preferisce gli *Extended Mix* con passaggi lunghi (fino a 64 battute), tolleranza sui BPM fino al 20%, solo tra 100 e 175 BPM, con il motivo mostrato nel popup quando non si mixa a tempo.
+  - **Sync dei battiti**: i due brani si allineano sulle casse reali, con salti e correzione fine della velocità; il passaggio mantiene una somma sotto il fondo scala con un limiter di picco per deck, così non c'è distorsione.
+  - **Filtro DJ** combinato passa-alto/passa-basso con manopola centrale: il brano che esce va verso un estremo, quello che entra parte da un estremo e torna al centro; le frequenze seguono lo spettro dei brani.
+  - L'analisi dei brani parte subito, anche per il successivo e per quello dopo, con finestre corte come in LastWave.
 - **Testo animato** a scelta nelle opzioni del testo: Classico, Flow, Halo, Letter Motion.
 - **Radio** da un brano: parti da una canzone e lascia andare i consigli.
 - **Preferiti**, **cronologia** e **segnalibro** per salvare playlist, album e artisti nella Libreria.
@@ -140,7 +144,7 @@ Sonara non è affiliata né approvata da YouTube, Google, Spotify o Deezer; i no
 
 ## Crediti
 
-[NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), [Media3](https://github.com/androidx/media), [OkHttp](https://github.com/square/okhttp), [Oboe](https://github.com/google/oboe), [libsoxr](https://sourceforge.net/projects/soxr/), [jaudiotagger](https://github.com/ijabz/jaudiotagger), [Coil](https://github.com/coil-kt/coil), [AutoEQ](https://github.com/jaakkopasanen/AutoEq), [LRCLIB](https://lrclib.net), [BetterLyrics](https://github.com/boidushya/better-lyrics), [LastWave](https://github.com/Clash-Projects/LastWave-native), [Tryptify](https://github.com/tryptz/Tryptify) e l'Audio EQ Cookbook di Robert Bristow-Johnson. Dettagli e licenze in [NOTICE](NOTICE).
+[NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), [Media3](https://github.com/androidx/media), [OkHttp](https://github.com/square/okhttp), [Oboe](https://github.com/google/oboe), [libsoxr](https://sourceforge.net/projects/soxr/), [jaudiotagger](https://github.com/ijabz/jaudiotagger), [Coil](https://github.com/coil-kt/coil), [AutoEQ](https://github.com/jaakkopasanen/AutoEq), [LRCLIB](https://lrclib.net), [BetterLyrics](https://github.com/boidushya/better-lyrics), [LastWave](https://github.com/Clash-Projects/LastWave-native) (motore AutoMix e generatore dei token anti-bot), [Beat This!](https://github.com/CPJKU/beat_this) e [beat-this-rs](https://github.com/danigb/beat-this-rs) con [ONNX Runtime](https://onnxruntime.ai) per il riconoscimento delle battute, [Tryptify](https://github.com/tryptz/Tryptify) e l'Audio EQ Cookbook di Robert Bristow-Johnson. Dettagli e licenze in [NOTICE](NOTICE).
 
 ## Licenza
 
