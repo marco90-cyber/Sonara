@@ -32,13 +32,6 @@ class AcousticSignatureExtractor(
     /** Tempi delle righe cantate (inizio e fine) dal testo sincronizzato; null se non c'è. */
     private val lyricLines: suspend (PlayableTrack, Long) -> List<VocalSpan>?,
 ) {
-    /** Null se il modello non si carica: si torna al metodo a colpi. */
-    private val beatThis: BeatThis? by lazy {
-        runCatching {
-            fun asset(name: String) = context.assets.open("beat/$name").use { it.readBytes() }
-            BeatThis(asset("mel_spectrogram.onnx"), asset("beat_this_small.onnx"))
-        }.onFailure { Log.w(TAG, "Beat model not loaded", it) }.getOrNull()
-    }
     private val attempts = ConcurrentHashMap<String, Int>()
     private val retryAt = ConcurrentHashMap<String, Long>()
     private val store = AcousticSignatureStore(File(context.filesDir, "automix"))
@@ -104,13 +97,8 @@ class AcousticSignatureExtractor(
     }
 
     private fun window(window: PcmWindowDecoder.Window, dj: Boolean): WindowAnalysis {
-        // la rete neurale (lenta) solo in modalità DJ; altrimenti analisi leggera come LastWave
-        val beats = beatThis?.takeIf { USE_BEAT_NET }?.let { model ->
-            runCatching { model.track(BeatThis.resample(window.pcm, window.sampleRate)) }
-                .onFailure { Log.w(TAG, "Beat model failed", it) }.getOrNull()
-        }
         // la decodifica è già a circa 11 kHz, come in LastWave
-        return TrackAnalyzer.analyze(window.pcm, window.sampleRate, window.startMs, dj, beats)
+        return TrackAnalyzer.analyze(window.pcm, window.sampleRate, window.startMs, dj)
     }
 
     private suspend fun analyze(key: String, track: PlayableTrack, input: AnalysisInput, windowMs: Long): AcousticSignature? {
@@ -171,8 +159,6 @@ class AcousticSignatureExtractor(
         const val WINDOW_MS = 40_000L
         /** Modalità DJ: 64 battute a 120-128 BPM sono circa due minuti. */
         const val DJ_WINDOW_MS = 60_000L
-        /** Come LastWave: BPM dalle casse, senza rete neurale (più lenta). */
-        private const val USE_BEAT_NET = false
         private const val DJ_ANALYSIS_TIMEOUT_MS = 150_000L
         private const val ANALYSIS_TIMEOUT_MS = 60_000L
         private const val MAX_ATTEMPTS = 3

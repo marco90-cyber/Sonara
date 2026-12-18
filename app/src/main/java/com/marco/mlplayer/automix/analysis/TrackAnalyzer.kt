@@ -105,7 +105,7 @@ object TrackAnalyzer {
     private const val PHRASE_MIN_DB = 2.0
     private const val BAND_RANGE_DB = 48.0
 
-    fun analyze(pcm: FloatArray, sampleRate: Int, startMs: Double, dj: Boolean = false, beats: Beats? = null): WindowAnalysis {
+    fun analyze(pcm: FloatArray, sampleRate: Int, startMs: Double, dj: Boolean = false): WindowAnalysis {
         val endMs = startMs + pcm.size * 1000.0 / sampleRate
         val onsets = onsetFrames(pcm, sampleRate)
         val frameMs = HOP * 1000.0 / sampleRate
@@ -117,9 +117,7 @@ object TrackAnalyzer {
         val audibleStart = level.firstAudible()?.let { frameCenterMs(it.toDouble()).toLong() }
         val audibleEnd = level.lastAudible()?.let { frameCenterMs(it.toDouble()).toLong() }
         val enough = pcm.size >= sampleRate * MIN_ANALYSIS_SECONDS
-        // Sonara: prima la rete neurale; il metodo a colpi resta di riserva
-        val neural = if (enough) beats?.let { BeatGridFit.fit(it, startMs, dj) } else null
-        val grid = neural ?: if (enough) fitGrid(onsets.novelty, onsets.bassNovelty, sampleRate.toDouble() / HOP, dj)?.let { fit ->
+        val grid = if (enough) fitGrid(onsets.novelty, onsets.bassNovelty, sampleRate.toDouble() / HOP, dj)?.let { fit ->
             BeatGrid(
                 bpm = fit.bpm.toFloat(),
                 downbeatMs = onsetMs(fit.downbeatFrame),
