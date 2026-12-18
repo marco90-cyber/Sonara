@@ -105,7 +105,7 @@ class AcousticSignatureExtractor(
 
     private fun window(window: PcmWindowDecoder.Window, dj: Boolean): WindowAnalysis {
         // la rete neurale (lenta) solo in modalità DJ; altrimenti analisi leggera come LastWave
-        val beats = beatThis?.takeIf { dj }?.let { model ->
+        val beats = beatThis?.takeIf { USE_BEAT_NET }?.let { model ->
             runCatching { model.track(BeatThis.resample(window.pcm, window.sampleRate)) }
                 .onFailure { Log.w(TAG, "Beat model failed", it) }.getOrNull()
         }
@@ -171,7 +171,9 @@ class AcousticSignatureExtractor(
     companion object {
         const val WINDOW_MS = 40_000L
         /** Modalità DJ: 64 battute a 120-128 BPM sono circa due minuti. */
-        const val DJ_WINDOW_MS = 140_000L
+        const val DJ_WINDOW_MS = 80_000L
+        /** Come LastWave: BPM dalle casse, senza rete neurale (più lenta). */
+        private const val USE_BEAT_NET = false
         private const val DJ_ANALYSIS_TIMEOUT_MS = 150_000L
         private const val ANALYSIS_TIMEOUT_MS = 60_000L
         private const val MAX_ATTEMPTS = 3
