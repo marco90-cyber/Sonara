@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
 
 /** Etichetta «AutoMix» del lettore: toccandola si apre il popup col passaggio. */
 @Composable
-internal fun AutoMixBadge(ui: AutoMixPopupState, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun AutoMixBadge(ui: AutoMixPopupState, ready: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val phase = rememberInfiniteTransition(label = "AutoMixNeon").animateFloat(
         initialValue = 0f,
         targetValue = 360f,
@@ -56,8 +56,8 @@ internal fun AutoMixBadge(ui: AutoMixPopupState, onClick: () -> Unit, modifier: 
             }
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.55f))
-            .autoMixNeonBorder(phase) { 1f }
-            .clickable(onClick = onClick)
+            .autoMixNeonBorder(phase, ready) { 1f }
+            .clickable(enabled = ready, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -111,24 +111,27 @@ private fun PathBuilder.roundRect(l: Float, t: Float, r: Float, b: Float, rad: F
 // read in the draw phase so the animation never recomposes the badge.
 private fun Modifier.autoMixNeonBorder(
     phase: androidx.compose.runtime.State<Float>,
+    ready: Boolean,
     visibility: () -> Float,
 ): Modifier =
     drawWithContent {
         drawContent()
         val show = visibility()
-        val brush = Brush.sweepGradient(
+        // In elaborazione: arancione che pulsa; pronto: arcobaleno.
+        val pulse = 0.55f + 0.45f * kotlin.math.sin(Math.toRadians(phase.value * 4.0)).toFloat()
+        val brush = if (ready) Brush.sweepGradient(
             List(7) { Color.hsv((phase.value + it * 60f) % 360f, 0.85f, 1f) },
-        )
+        ) else SolidColor(Color(0xFFFFA000))
         val stroke = 2.dp.toPx()
         drawRoundRect(
             brush = brush,
-            alpha = 0.30f * show,
+            alpha = 0.30f * show * (if (ready) 1f else pulse),
             cornerRadius = CornerRadius(size.height / 2f),
             style = Stroke(stroke * 4f),
         )
         drawRoundRect(
             brush = brush,
-            alpha = show,
+            alpha = show * (if (ready) 1f else pulse),
             topLeft = Offset(stroke / 2f, stroke / 2f),
             size = Size(size.width - stroke, size.height - stroke),
             cornerRadius = CornerRadius((size.height - stroke) / 2f),

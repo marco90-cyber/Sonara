@@ -359,8 +359,8 @@ fun NowPlayingPage(env: AppEnv) {
                         Text(mmss(shown), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
                         Text(if (dur > 0) mmss(dur) else "--:--", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                     }
-                    if (mixUi.canOpen(mix, mixProgress, mixKey)) {
-                        AutoMixBadge(mixUi, onClick = { fb.tapScreen(); mixUi.open(mix, mixProgress, mixKey) })
+                    if (env.settings.autoMix) {
+                        AutoMixBadge(mixUi, ready = mixUi.canOpen(mix, mixProgress, mixKey), onClick = { fb.tapScreen(); mixUi.open(mix, mixProgress, mixKey) })
                     }
                 }
             }
