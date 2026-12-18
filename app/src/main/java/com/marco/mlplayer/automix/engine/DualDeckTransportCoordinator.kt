@@ -400,8 +400,12 @@ class DualDeckTransportCoordinator(
             lock?.update(outgoing, incoming, progress)
             val (outGain, inGain) = MixCurve.gains(progress, active.plan.shape)
             val trim = level.correction(progress, if (outgoingDone) 0f else outGain, inGain)
-            outgoing.volume = if (outgoingDone) 0f else (outGain * trim * baseVolume).coerceAtMost(1f)
-            incoming.volume = (inGain * trim * baseVolume).coerceAtMost(1f)
+            // Due brani moderni a 0 dBFS sommati superano il fondo scala e il mixer di Android taglia i picchi
+            // (bassi e batteria distorti): a metà passaggio si lascia spazio, come il margine di un mixer DJ.
+            val headroom = if (active.plan.shape == MixShape.HOLD_OUTGOING) 1f
+                else 1f - HEADROOM_DIP * sin(progress * PI.toFloat())
+            outgoing.volume = if (outgoingDone) 0f else (outGain * trim * headroom * baseVolume).coerceAtMost(1f)
+            incoming.volume = (inGain * trim * headroom * baseVolume).coerceAtMost(1f)
             _telemetry.update { it.copy(blendProgress = progress) }
             if (!active.handedOver && (progress >= MixCurve.handOverPoint(active.plan.shape) || outgoingDone)) {
                 handOver(active)
@@ -821,6 +825,8 @@ class DualDeckTransportCoordinator(
         private const val DECIDE_BY_REMAINING_MS = 35_000L
         /** Beat-locked mixes start the silent incoming deck early to settle the lock. */
         private const val LOCK_LEAD_MS = 3_000L
+        /** Quanto si abbassa la somma dei due brani a metà passaggio (0,35 ≈ -3,7 dB). */
+        private const val HEADROOM_DIP = 0.35f
         private const val ANALYSIS_DELAY_MS = 500L
         private const val FINE_TICK_LEAD_MS = 3_000L
         private const val CUE_TOLERANCE_MS = 40L
