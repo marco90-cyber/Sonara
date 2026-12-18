@@ -104,7 +104,8 @@ class AcousticSignatureExtractor(
     }
 
     private fun window(window: PcmWindowDecoder.Window, dj: Boolean): WindowAnalysis {
-        val beats = beatThis?.let { model ->
+        // la rete neurale (lenta) solo in modalità DJ; altrimenti analisi leggera come LastWave
+        val beats = beatThis?.takeIf { dj }?.let { model ->
             runCatching { model.track(BeatThis.resample(window.pcm, window.sampleRate)) }
                 .onFailure { Log.w(TAG, "Beat model failed", it) }.getOrNull()
         }
