@@ -218,7 +218,7 @@ class AudioEngine(
             }
             c.analysisInput = { item ->
                 item.localConfiguration?.uri?.let {
-                    AnalysisInput(YtDataSource.factory(app, settings.cacheMb), DataSpec.Builder().setUri(it).build())
+                    AnalysisInput(YtDataSource.factory(app, settings.cacheMb), DataSpec.Builder().setUri(if (it.scheme == "yt") it.buildUpon().fragment("low").build() else it).build())
                 }
             }
             c.deckSink = { exo -> listOfNotNull(active, standby, fading).firstOrNull { it.player === exo }?.sink?.takeIf { it.tapsAvailable }?.autoMixTaps }

@@ -109,9 +109,8 @@ class AcousticSignatureExtractor(
             runCatching { model.track(BeatThis.resample(window.pcm, window.sampleRate)) }
                 .onFailure { Log.w(TAG, "Beat model failed", it) }.getOrNull()
         }
-        // il resto dell'analisi lavora a circa 11 kHz
-        val half = FloatArray(window.pcm.size / 2) { (window.pcm[2 * it] + window.pcm[2 * it + 1]) / 2 }
-        return TrackAnalyzer.analyze(half, window.sampleRate / 2, window.startMs, dj, beats)
+        // la decodifica è già a circa 11 kHz, come in LastWave
+        return TrackAnalyzer.analyze(window.pcm, window.sampleRate, window.startMs, dj, beats)
     }
 
     private suspend fun analyze(key: String, track: PlayableTrack, input: AnalysisInput, windowMs: Long): AcousticSignature? {
@@ -171,7 +170,7 @@ class AcousticSignatureExtractor(
     companion object {
         const val WINDOW_MS = 40_000L
         /** Modalità DJ: 64 battute a 120-128 BPM sono circa due minuti. */
-        const val DJ_WINDOW_MS = 80_000L
+        const val DJ_WINDOW_MS = 60_000L
         /** Come LastWave: BPM dalle casse, senza rete neurale (più lenta). */
         private const val USE_BEAT_NET = false
         private const val DJ_ANALYSIS_TIMEOUT_MS = 150_000L
