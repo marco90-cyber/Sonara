@@ -4,48 +4,68 @@ package com.marco.mlplayer.automix.engine
 import com.marco.mlplayer.automix.analysis.AcousticSignature
 import com.marco.mlplayer.automix.analysis.BAND_COLUMN_MS
 import com.marco.mlplayer.automix.analysis.WindowAnalysis
+import kotlin.math.abs
 
-/** Il filtro «da console» di un deck: dove arriva il taglio quando è tutto chiuso. */
-data class DjFilter(val highPass: Boolean, val targetHz: Double, val q: Double, val strong: Boolean) {
-    val label: String get() = (if (highPass) "via i bassi" else "via gli alti") + if (strong) ", deciso" else ", leggero"
+/**
+ * La manopola «filtro» di un deck, come sulle console: al centro è spenta,
+ * verso un lato è un passa-basso che ovatta, verso l'altro un passa-alto che
+ * assottiglia. [highPass] è il lato, [targetHz] dove arriva a fine corsa.
+ * Il motore la porta piano dal centro al fine corsa (o al contrario).
+ */
+data class DjFilter(val highPass: Boolean, val targetHz: Double, val q: Double) {
+    val label: String
+        get() = (if (highPass) "via i bassi" else "via gli alti") + " fino a ${targetHz.toInt()} Hz"
 
     companion object {
-        /** Livello medio (0..255, circa 16 dB sotto il picco) oltre il quale una banda è «piena». */
-        private const val FULL = 170
+        /** Bassi, medi e alti medi (0..1) tra [fromMs] e [toMs]; a metà se manca l'analisi. */
+        private class Spectrum(val low: Double, val mid: Double, val high: Double)
+
+        private val UNKNOWN = Spectrum(0.5, 0.5, 0.5)
 
         /**
-         * Brano in uscita: se dominano i bassi e nessuno canta si tolgono i bassi,
-         * altrimenti si ovatta. Deciso solo se chi entra riempie la stessa zona.
+         * Brano in uscita. Lato: se dominano i bassi e nessuno canta si tolgono i bassi,
+         * altrimenti si ovatta. Arrivo: più il brano è pieno in quella zona, più il filtro
+         * va lontano (altrimenti non si sente); più il passaggio è corto, più è deciso.
          */
-        fun outgoing(out: AcousticSignature?, inc: AcousticSignature?, plan: MixPlan): DjFilter? {
-            val a = levels(out?.outro, plan.cueOutMs, plan.endOutMs) ?: return null
-            val b = levels(inc?.intro, plan.cueInMs, plan.incomingTimeFor(plan.endOutMs))
+        fun outgoing(out: AcousticSignature?, inc: AcousticSignature?, plan: MixPlan): DjFilter {
+            val a = spectrum(out?.outro, plan.cueOutMs, plan.endOutMs)
+            val b = spectrum(inc?.intro, plan.cueInMs, plan.incomingTimeFor(plan.endOutMs))
             val sings = out?.hasVocalsBetween(plan.cueOutMs, plan.endOutMs) == true
-            val highPass = !sings && a.first >= a.second
-            val strong = b != null && (if (highPass) b.first else b.second) >= FULL
-            return when {
-                highPass -> DjFilter(true, if (strong) 1_800.0 else 500.0, if (strong) 1.3 else 0.8, strong)
-                else -> DjFilter(false, if (strong) 700.0 else 2_500.0, if (strong) 1.3 else 0.8, strong)
-            }
+            val highPass = !sings && a.low >= a.mid
+            val own = if (highPass) a.low else a.high
+            val clash = if (highPass) b.low else b.mid
+            return build(highPass, own, clash, plan.overlapMs)
         }
 
-        /** Il brano che entra parte filtrato solo se i medi dei due brani si accavallano. */
-        fun incoming(out: AcousticSignature?, inc: AcousticSignature?, plan: MixPlan): DjFilter? {
-            val a = levels(out?.outro, plan.cueOutMs, plan.endOutMs) ?: return null
-            val b = levels(inc?.intro, plan.cueInMs, plan.incomingTimeFor(plan.endOutMs)) ?: return null
-            if (a.second < FULL || b.second < FULL) return null
-            val sings = inc?.hasVocalsBetween(plan.cueInMs, plan.incomingTimeFor(plan.endOutMs)) == true
-            return DjFilter(false, if (sings) 1_000.0 else 2_000.0, if (sings) 1.1 else 0.8, sings)
+        /**
+         * Brano in entrata: parte dal lato opposto a quello di chi esce (uno tiene i
+         * bassi, l'altro gli alti) e si apre fino al centro.
+         */
+        fun incoming(out: DjFilter, inc: AcousticSignature?, plan: MixPlan): DjFilter {
+            val b = spectrum(inc?.intro, plan.cueInMs, plan.incomingTimeFor(plan.endOutMs))
+            val highPass = !out.highPass
+            return build(highPass, if (highPass) b.low else b.high, 0.5, plan.overlapMs)
         }
 
-        /** Medie di bassi e medi tra [fromMs] e [toMs]. */
-        private fun levels(window: WindowAnalysis?, fromMs: Long, toMs: Long): Pair<Int, Int>? {
-            window ?: return null
+        private fun build(highPass: Boolean, own: Double, clash: Double, overlapMs: Long): DjFilter {
+            val depth = (0.55 * own + 0.45 * clash).coerceIn(0.0, 1.0)
+            val short = overlapMs < SHORT_MS
+            val q = if (short) 1.3 else 0.9
+            // passa-alto: da 400 a 2000 Hz; passa-basso: da 3000 a 600 Hz
+            val hz = if (highPass) 400.0 + 1_600.0 * depth else 3_000.0 - 2_400.0 * depth
+            return DjFilter(highPass, if (short) if (highPass) hz * 1.2 else hz * 0.8 else hz, q)
+        }
+
+        private fun spectrum(window: WindowAnalysis?, fromMs: Long, toMs: Long): Spectrum {
+            window ?: return UNKNOWN
             val from = ((fromMs - window.startMs) / BAND_COLUMN_MS).toInt().coerceAtLeast(0)
             val to = ((toMs - window.startMs) / BAND_COLUMN_MS).toInt().coerceAtMost(window.bands.size)
-            if (to <= from) return null
+            if (to <= from) return UNKNOWN
             val part = window.bands.subList(from, to)
-            return part.sumOf { it shr 16 and 255 } / part.size to part.sumOf { it shr 8 and 255 } / part.size
+            fun mean(shift: Int) = part.sumOf { it shr shift and 255 } / part.size / 255.0
+            return Spectrum(mean(16), mean(8), mean(0))
         }
+
+        private const val SHORT_MS = 8_000L
     }
 }

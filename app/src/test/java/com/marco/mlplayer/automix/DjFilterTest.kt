@@ -22,10 +22,10 @@ class DjFilterTest {
     }
 
     @Test fun highPassCutsBassAndLowPassCutsTreble() {
-        val high = DjFilter(true, 1_800.0, 1.3, true)
+        val high = DjFilter(true, 1_800.0, 1.3)
         assertTrue(level(80.0, high) < 0.02f)
         assertTrue(level(8_000.0, high) > 0.4f)
-        val low = DjFilter(false, 700.0, 1.3, true)
+        val low = DjFilter(false, 700.0, 1.3)
         assertTrue(level(80.0, low) > 0.4f)
         assertTrue(level(8_000.0, low) < 0.02f)
     }

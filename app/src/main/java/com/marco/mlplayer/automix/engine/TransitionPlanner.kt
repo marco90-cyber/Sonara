@@ -111,9 +111,11 @@ object TransitionPlanner {
         val inStart = intro?.audibleStartMs?.coerceIn(0L, MAX_INTRO_TRIM_MS) ?: 0L
         val plan = beatmix(input, outro, intro, outEnd, inStart) ?: fade(input, outro, intro, outEnd, inStart)
         if (!input.settings.djMode || plan.overlapMs < MIN_FILTER_MS) return plan
+        // Il filtro vale anche per i passaggi non a tempo. Chi chiude da solo (finale secco) non si tocca.
+        val out = DjFilter.outgoing(input.outgoingSignature, input.incomingSignature, plan)
         return plan.copy(
-            outFilter = DjFilter.outgoing(input.outgoingSignature, input.incomingSignature, plan),
-            inFilter = DjFilter.incoming(input.outgoingSignature, input.incomingSignature, plan),
+            outFilter = out.takeIf { plan.shape != MixShape.HOLD_OUTGOING },
+            inFilter = DjFilter.incoming(out, input.incomingSignature, plan),
         )
     }
 
@@ -360,7 +362,7 @@ object TransitionPlanner {
     // Each bar earlier drops that much of the outgoing outro; four bars is a DJ-sized trade.
     private const val MAX_PHRASE_SEARCH_BARS = 4
     private const val MAX_INTRO_SKIP_BARS = 8
-    private const val MIN_FILTER_MS = 6_000L
+    private const val MIN_FILTER_MS = 2_000L
     private const val DJ_PHRASE_SEARCH_BARS = 8
     private const val OFF_PHRASE_COST = 4.0
     private const val DJ_OFF_PHRASE_COST = 12.0

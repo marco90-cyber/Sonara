@@ -612,7 +612,8 @@ class DualDeckTransportCoordinator(
             keyPair = plan.keyPair,
             note = listOfNotNull(
                 if (plan.beatLocked) null else noBeatmixReason(context.outgoingSignature, context.incomingSignature),
-                plan.outFilter?.let { "Filtro DJ: ${it.label}" },
+                plan.outFilter?.let { "Filtro DJ in uscita: ${it.label}" },
+                plan.inFilter?.let { "Filtro DJ in entrata: ${it.label}" },
             ).joinToString("\n").ifEmpty { null },
         )
     }
@@ -646,7 +647,7 @@ class DualDeckTransportCoordinator(
     private fun describe(plan: MixPlan) =
         "${plan.style} ${plan.shape} out=${plan.cueOutMs}ms in=${plan.cueInMs}ms len=${plan.overlapMs}ms " +
             "tempo=${plan.tempoRatio} bpm=${plan.bpm} keys=${plan.keyPair} bassSwap=${plan.bassSwapAtMs} " +
-            "vocalSafe=${plan.vocalSafe} bars=${plan.bars} filtro=${plan.outFilter?.label}"
+            "vocalSafe=${plan.vocalSafe} bars=${plan.bars} filtro=${plan.outFilter?.label} / ${plan.inFilter?.label}"
 
     /**
      * Keeps the summed level on a straight line from the outgoing song's own
