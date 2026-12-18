@@ -47,6 +47,10 @@ class MLPlayerApp : Application() {
         AppLog.verbose = settings.verboseLog
         library = Library(this)
         ytStore = com.marco.mlplayer.yt.YtStore(this)
+        // token anti-bot di BotGuard (copiati da LastWave) per NewPipeExtractor
+        com.marco.mlplayer.yt.potoken.BotGuardTokenGenerator.initialize(this)
+        org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
+            .setPoTokenProvider(com.marco.mlplayer.yt.potoken.SonaraPoTokenProvider())
         ytImports = com.marco.mlplayer.yt.YtImports(this)
         applyRegion()
         com.marco.mlplayer.yt.YtOverrides.init(this)
