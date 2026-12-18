@@ -304,9 +304,11 @@ object Yt {
         val key = cacheKey(videoId, preferMp4, quality)
         cache[key]?.takeIf { it.expiresAtMs - 90_000 > now }?.let { return it }
         init()
+        if (YtBlock.coolingDown()) throw IOException("YouTube ha bloccato la rete: in pausa")
         val info = try {
             StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
         } catch (e: Exception) {
+            if (YtBlock.isBlock(e)) YtBlock.report()
             AppLog.e(TAG, "Estrazione non riuscita per $videoId", e)
             throw IOException("YouTube: estrazione non riuscita per $videoId", e)
         }
@@ -373,6 +375,9 @@ object Yt {
             val headers = request.headers()
             headers.forEach { (n, vs) -> vs.forEach { v -> b.addHeader(n, v) } }
             if (headers.keys.none { it.equals("User-Agent", true) }) b.header("User-Agent", Net.BROWSER_UA)
+            if (headers.keys.none { it.equals("Cookie", true) } && request.url().contains("youtube.com")) {
+                YtBlock.cookieHeader()?.let { b.header("Cookie", it) }
+            }
             if (headers.keys.none { it.equals("Accept-Language", true) }) b.header("Accept-Language", "it-IT,it;q=0.9,en;q=0.8")
             return client.newCall(b.build()).execute().use { r ->
                 Response(

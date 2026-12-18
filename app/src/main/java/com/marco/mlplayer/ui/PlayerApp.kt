@@ -110,6 +110,8 @@ fun PlayerApp(env: AppEnv) {
             }
         }
 
+        YtBlockDialog()
+
         // i testi trovati per un brano si scrivono nel suo file quando non sta più suonando
         LaunchedEffect(env.engine.currentTrack?.uri) {
             runCatching { env.lyrics.flushPending(env.engine.currentTrack?.uri) }
