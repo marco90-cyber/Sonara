@@ -376,7 +376,7 @@ class DualDeckTransportCoordinator(
 
     private suspend fun run(active: Session) {
         val lock = if (active.plan.beatLocked) PhaseLock(active.plan, active.outgoingTaps?.kicks, active.incomingTaps?.kicks) else null
-        val level = LevelGuide(active.outgoingTaps?.level, active.incomingTaps?.level)
+        val level = LevelGuide(active.outgoingTaps?.level, active.incomingTaps?.level, active.plan.beatLocked)
         while (scope.isActive) {
             delay(TICK_MS)
             if (transportPaused) {
@@ -660,7 +660,7 @@ class DualDeckTransportCoordinator(
      * before its volume; the gain curve's prediction (uncorrelated decks) is
      * corrected by at most -3/+2.5 dB, smoothed, and faded out at both ends.
      */
-    private class LevelGuide(private val outgoing: LevelMeter?, private val incoming: LevelMeter?) {
+    private class LevelGuide(private val outgoing: LevelMeter?, private val incoming: LevelMeter?, private val beatLocked: Boolean) {
         private var smoothed = 1f
 
         fun correction(progress: Float, outGain: Float, inGain: Float): Float {
@@ -669,7 +669,10 @@ class DualDeckTransportCoordinator(
             val wanted = if (outPower < MIN_POWER || inPower < MIN_POWER) {
                 1f
             } else {
-                val predicted = outGain * outGain * outPower + inGain * inGain * inPower
+                // Due brani a tempo sommano casse e bassi in fase: l'ampiezza si somma (fino a +6 dB), non la potenza.
+                val coherence = if (beatLocked) COHERENCE_LOCKED else COHERENCE_FREE
+                val predicted = outGain * outGain * outPower + inGain * inGain * inPower +
+                    2 * coherence * outGain * inGain * sqrt(outPower * inPower)
                 val target = (1 - progress) * outPower + progress * inPower
                 val raw = sqrt(target / predicted.coerceAtLeast(MIN_POWER)).toFloat().coerceIn(MIN_TRIM, MAX_TRIM)
                 val edge = (minOf(progress, 1 - progress) / EDGE_PROGRESS).coerceIn(0f, 1f)
@@ -682,7 +685,9 @@ class DualDeckTransportCoordinator(
 
         private companion object {
             const val MIN_POWER = 1e-7
-            const val MIN_TRIM = 0.708f
+            const val MIN_TRIM = 0.5f
+            const val COHERENCE_LOCKED = 0.85
+            const val COHERENCE_FREE = 0.25
             const val MAX_TRIM = 1.334f
             const val EDGE_PROGRESS = 0.08f
             const val SMOOTHING = 0.15f
@@ -717,6 +722,9 @@ class DualDeckTransportCoordinator(
         private var correctionMs = 0.0
         private var loggedCorrection = false
         private var correctionKnown = false
+        /** Dopo un seek si aspetta che il deck riparta davvero (rete, buffer) prima di misurare ancora. */
+        private var seekAtMs = 0L
+        private var awaitingSeek = false
         private var startedMs = 0L
         private var lastLogMs = 0L
 
@@ -735,6 +743,15 @@ class DualDeckTransportCoordinator(
             }
             val clock = SystemClock.elapsedRealtime()
             if (startedMs == 0L) startedMs = clock
+            if (awaitingSeek) {
+                // currentPosition dopo un seek mostra già la meta: il vero ritardo si vede solo a deck ripartito
+                if (incoming.playbackState != Player.STATE_READY || clock - seekAtMs < SEEK_SETTLE_MS) {
+                    samples = 0
+                    return
+                }
+                awaitingSeek = false
+                samples = 0
+            }
             updateCorrection()
             val error = incoming.currentPosition - plan.incomingTimeFor(outgoing.currentPosition) - correctionMs
             smoothed = if (samples == 0) error else smoothed * 0.7 + error * 0.3
@@ -751,10 +768,13 @@ class DualDeckTransportCoordinator(
                 seekLatencyMs = (seekLatencyMs - smoothed / plan.tempoRatio).coerceIn(0.0, MAX_SEEK_LATENCY_MS)
             }
             val now = SystemClock.elapsedRealtime()
-            if (abs(smoothed) > SEEK_THRESHOLD_MS && seeks < MAX_SEEKS && progress < SEEK_WINDOW_PROGRESS) {
+            val seekThreshold = if (progress < 0.08f) SEEK_THRESHOLD_MS else LATE_SEEK_THRESHOLD_MS
+            if (abs(smoothed) > seekThreshold && seeks < MAX_SEEKS && progress < SEEK_WINDOW_PROGRESS) {
                 seeks++
                 samples = 0
                 measuringSeek = true
+                awaitingSeek = true
+                seekAtMs = clock
                 val target = incoming.currentPosition - smoothed + seekLatencyMs * plan.tempoRatio
                 AppLog.i(TAG, "Sync: salto ${"%.0f".format(-smoothed)}ms (seek ${seeks}/$MAX_SEEKS)")
                 incoming.seekTo(target.toLong().coerceAtLeast(0L))
@@ -803,9 +823,11 @@ class DualDeckTransportCoordinator(
             const val SETTLE_SAMPLES = 8
             const val KICK_WAIT_MS = 2_600L
             const val SEEK_THRESHOLD_MS = 14.0
-            const val MAX_SEEKS = 6
-            const val MAX_SEEK_LATENCY_MS = 400.0
-            const val SEEK_WINDOW_PROGRESS = 0.35f
+            const val MAX_SEEKS = 8
+            const val MAX_SEEK_LATENCY_MS = 1_500.0
+            const val SEEK_SETTLE_MS = 900L
+            const val LATE_SEEK_THRESHOLD_MS = 70.0
+            const val SEEK_WINDOW_PROGRESS = 0.5f
             const val RELEASE_PROGRESS = 0.97f
             const val DEADBAND_MS = 2.5
             const val CORRECTION_HORIZON_MS = 900.0
@@ -826,7 +848,7 @@ class DualDeckTransportCoordinator(
         /** Beat-locked mixes start the silent incoming deck early to settle the lock. */
         private const val LOCK_LEAD_MS = 3_000L
         /** Quanto si abbassa la somma dei due brani a metà passaggio (0,35 ≈ -3,7 dB). */
-        private const val HEADROOM_DIP = 0.35f
+        private const val HEADROOM_DIP = 0.15f
         private const val ANALYSIS_DELAY_MS = 500L
         private const val FINE_TICK_LEAD_MS = 3_000L
         private const val CUE_TOLERANCE_MS = 40L
