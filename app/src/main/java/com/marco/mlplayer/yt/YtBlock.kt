@@ -14,12 +14,15 @@ object YtBlock {
     val blocked: StateFlow<Boolean> = _blocked
 
     @Volatile private var blockedAtMs = 0L
+    /** Blocchi di fila: ogni volta la pausa raddoppia (1, 2, 4... minuti, al massimo 10). */
+    @Volatile private var strikes = 0
 
     fun isBlock(error: Throwable?): Boolean {
         var e = error
         var depth = 0
         while (e != null && depth++ < 8) {
             if (e.javaClass.simpleName == "SignInConfirmNotBotException" ||
+                e.javaClass.simpleName == "ReCaptchaException" ||
                 e.message?.contains("confirm that you're not a bot", ignoreCase = true) == true
             ) return true
             e = e.cause
@@ -28,17 +31,23 @@ object YtBlock {
     }
 
     fun report() {
-        blockedAtMs = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        // se l'ultimo blocco è lontano si riparte dalla pausa breve
+        strikes = if (blockedAtMs != 0L && now - blockedAtMs < STRIKE_MEMORY_MS) strikes + 1 else 1
+        blockedAtMs = now
         _blocked.value = true
     }
 
-    /** Dopo un blocco niente richieste per un minuto, salvo conferma dell'utente. */
-    fun coolingDown(): Boolean = _blocked.value && System.currentTimeMillis() - blockedAtMs < COOLDOWN_MS
+    /** Dopo un blocco niente richieste per un po' (1 minuto, raddoppia a ogni blocco di fila), salvo conferma dell'utente. */
+    fun coolingDown(): Boolean = _blocked.value && System.currentTimeMillis() - blockedAtMs < cooldownMs()
+
+    private fun cooldownMs(): Long = (COOLDOWN_MS shl (strikes - 1).coerceIn(0, 4)).coerceAtMost(MAX_COOLDOWN_MS)
 
     /** Chiamato quando l'utente ha finito nella finestra di YouTube. */
     fun resolved() {
         runCatching { CookieManager.getInstance().flush() }
         blockedAtMs = 0L
+        strikes = 0
         _blocked.value = false
     }
 
@@ -52,4 +61,6 @@ object YtBlock {
     }.getOrNull()
 
     private const val COOLDOWN_MS = 60_000L
+    private const val MAX_COOLDOWN_MS = 600_000L
+    private const val STRIKE_MEMORY_MS = 30 * 60_000L
 }

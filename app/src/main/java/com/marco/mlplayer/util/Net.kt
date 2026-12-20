@@ -12,6 +12,7 @@ object Net {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
+            .dns(Ipv4FirstDns)
             .build()
     }
 

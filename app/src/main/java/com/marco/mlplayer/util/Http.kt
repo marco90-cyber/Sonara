@@ -19,12 +19,31 @@ object Http {
         return if (q.isEmpty()) base else "$base?$q"
     }
 
-    class Response(val code: Int, val body: ByteArray) {
+    class Response(val code: Int, val body: ByteArray, val retryAfterSec: Int = 0) {
         val ok get() = code in 200..299
         val text: String get() = String(body, Charsets.UTF_8)
     }
 
+    /** Come [requestOnce], ma con 429 o 503 aspetta il tempo indicato dal server (al massimo 5 s) e riprova una volta. */
     fun request(
+        url: String,
+        ua: String = UA,
+        accept: String = "application/json",
+        post: String? = null,
+        timeoutMs: Int = 9000,
+        maxBytes: Int = 16 * 1024 * 1024,
+        headers: Map<String, String> = emptyMap(),
+        contentType: String = "application/x-www-form-urlencoded; charset=UTF-8",
+    ): Response? {
+        val first = requestOnce(url, ua, accept, post, timeoutMs, maxBytes, headers, contentType)
+        if (first == null || (first.code != 429 && first.code != 503)) return first
+        val wait = first.retryAfterSec.coerceIn(1, 5)
+        AppLog.w("Rete", "Risposta ${first.code} da ${url.substringBefore('?')}: riprovo tra $wait s")
+        try { Thread.sleep(wait * 1000L) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); return first }
+        return requestOnce(url, ua, accept, post, timeoutMs, maxBytes, headers, contentType)
+    }
+
+    private fun requestOnce(
         url: String,
         ua: String = UA,
         accept: String = "application/json",
@@ -60,7 +79,7 @@ object Http {
                     if (out.size() > maxBytes) break
                 }
             }
-            Response(code, out.toByteArray())
+            Response(code, out.toByteArray(), c.getHeaderField("Retry-After")?.trim()?.toIntOrNull() ?: 0)
         } finally {
             c.disconnect()
         }

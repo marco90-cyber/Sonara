@@ -379,7 +379,21 @@ object Yt {
                 YtBlock.cookieHeader()?.let { b.header("Cookie", it) }
             }
             if (headers.keys.none { it.equals("Accept-Language", true) }) b.header("Accept-Language", "it-IT,it;q=0.9,en;q=0.8")
-            return client.newCall(b.build()).execute().use { r ->
+            val call = b.build()
+            var result = client.newCall(call).execute()
+            if (result.code == 429) {
+                // troppe richieste: si aspetta il tempo indicato dal server (al massimo 5 s) e si riprova una volta
+                val wait = (result.header("Retry-After")?.trim()?.toLongOrNull() ?: 2L).coerceIn(1L, 5L)
+                result.close()
+                AppLog.w(TAG, "YouTube ha risposto 429: riprovo tra $wait s")
+                try { Thread.sleep(wait * 1000) } catch (e: InterruptedException) { Thread.currentThread().interrupt() }
+                result = client.newCall(call).execute()
+                if (result.code == 429) {
+                    result.close()
+                    throw org.schabi.newpipe.extractor.exceptions.ReCaptchaException("reCaptcha Challenge requested", request.url())
+                }
+            }
+            return result.use { r ->
                 Response(
                     r.code, r.message,
                     r.headers.names().associateWith(r.headers::values),

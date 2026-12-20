@@ -26,7 +26,9 @@ object YtDataSource {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
-        val upstream = DefaultDataSource.Factory(context, http)
+        // i flussi di YouTube si scaricano a blocchi, con attesa e nuovo tentativo su 429 e 5xx
+        val chunkedHttp = DataSource.Factory { ChunkedRangeDataSource(http.createDataSource()) }
+        val upstream = DefaultDataSource.Factory(context, chunkedHttp)
         val cache = YtCache.get(context, cacheMb)
         val source: DataSource.Factory = if (cache == null) upstream else {
             val cached = CacheDataSource.Factory()
