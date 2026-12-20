@@ -61,9 +61,6 @@ class AudioEngine(
         val controls: FadingPlayer,
     )
 
-    /** Il sink lavora un po' in anticipo sulla riproduzione: il filtro in uscita parte prima del volume. */
-    private val SINK_LEAD_US = 250_000L
-
     private lateinit var active: Deck
     private var standby: Deck? = null
     /** Il deck che sta sfumando dopo il passaggio di consegne. */
@@ -183,26 +180,24 @@ class AudioEngine(
         fader.onUserSeek = { coordinator.endTransition() }
         // dissolvenza al cambio brano a mano: esce con un filtro verso i bassi, entra aprendosi dagli alti
         fader.skipFadeMs = { if (settings.skipFade) settings.skipFadeMs else 0 }
-        fader.onSkipOut = { outMs, posUs ->
+        var skipLive: com.marco.mlplayer.automix.engine.LiveAutomation? = null
+        fader.skipFilterStart = { outgoing ->
+            skipLive?.level = 1f
+            skipLive = null
             if (sink.tapsAvailable) {
-                val at = (posUs - SINK_LEAD_US).coerceAtLeast(0L)
-                sink.autoMixTaps.eq.schedule(
-                    null, null,
-                    sweep = com.marco.mlplayer.automix.engine.EqAutomation(at, 1f, 0f, outMs * 700L),
-                    filter = com.marco.mlplayer.automix.engine.DjFilter(highPass = false, targetHz = 450.0, q = 3.6),
-                )
+                val live = com.marco.mlplayer.automix.engine.LiveAutomation(if (outgoing) 1f else 0f)
+                skipLive = live
+                // risonanza alta come nei passaggi corti di AutoMix; l'uscita ovatta, l'ingresso parte sottile
+                val filter = if (outgoing) com.marco.mlplayer.automix.engine.DjFilter(highPass = false, targetHz = 450.0, q = 3.6)
+                else com.marco.mlplayer.automix.engine.DjFilter(highPass = true, targetHz = 2400.0, q = 3.6)
+                sink.autoMixTaps.eq.schedule(null, null, sweep = live, filter = filter)
             }
         }
-        fader.onSkipIn = { inMs ->
-            if (sink.tapsAvailable) {
-                sink.autoMixTaps.eq.armForNextFlush(
-                    com.marco.mlplayer.automix.engine.EqAutomation(0L, 0f, 1f, inMs * 1000L),
-                    com.marco.mlplayer.automix.engine.DjFilter(highPass = true, targetHz = 2400.0, q = 3.6),
-                )
-            }
+        fader.skipFilterLevel = { skipLive?.level = it.coerceIn(0f, 1f) }
+        fader.skipFilterOff = {
+            skipLive?.level = 1f
+            skipLive = null
         }
-        // se il flush non c'è stato (il cambio non è avvenuto) il filtro in uscita va riaperto, altrimenti il brano resta ovattato
-        fader.onSkipEnd = { if (sink.autoMixTaps.eq.disarm()) sink.autoMixTaps.eq.restore(300_000L) }
         // il player costruisce il sink subito: serve per le prese di AutoMix
         return Deck(exo, processor, sink, fader)
     }

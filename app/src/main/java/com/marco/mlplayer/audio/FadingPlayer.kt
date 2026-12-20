@@ -35,14 +35,17 @@ class FadingPlayer(
     /** Durata totale (ms) della dissolvenza al cambio brano a mano; 0 = solo quella breve anti-click. */
     var skipFadeMs: () -> Int = { 0 }
 
-    /** Il brano comincia a uscire: [outMs] di dissolvenza, [positionUs] è dove siamo nel brano. */
-    var onSkipOut: (outMs: Int, positionUs: Long) -> Unit = { _, _ -> }
+    /** Accende il filtro del cambio brano: in uscita (passa-basso, aperto) o in ingresso (passa-alto, chiuso). */
+    var skipFilterStart: (outgoing: Boolean) -> Unit = {}
 
-    /** Subito prima del cambio: prepara l'ingresso del nuovo brano ([inMs] di dissolvenza). */
-    var onSkipIn: (inMs: Int) -> Unit = {}
+    /** Livello del filtro: 1 = aperto, 0 = chiuso. */
+    var skipFilterLevel: (Float) -> Unit = {}
 
-    /** Il nuovo brano è partito (o il cambio non c'è stato): niente resta in sospeso. */
-    var onSkipEnd: () -> Unit = {}
+    /** Spegne il filtro, riaprendolo del tutto. */
+    var skipFilterOff: () -> Unit = {}
+
+    private var filterJob: Runnable? = null
+    private var leadJob: Runnable? = null
 
     private var skipOutActive = false
     private val pendingActions = mutableListOf<() -> Unit>()
@@ -85,10 +88,42 @@ class FadingPlayer(
         pausing = false
         skipOutActive = false
         pendingActions.clear()
+        stopFilter()
+    }
+
+    /** Ferma ogni passaggio del filtro e lo riapre del tutto. */
+    private fun stopFilter() {
+        filterJob?.let { handler.removeCallbacks(it) }
+        filterJob = null
+        leadJob?.let { handler.removeCallbacks(it) }
+        leadJob = null
+        skipFilterOff()
+    }
+
+    /** Muove il filtro da [from] a [to] in [ms] (il passaggio di frequenza è già logaritmico). */
+    private fun filterRamp(from: Float, to: Float, ms: Int, then: (() -> Unit)? = null) {
+        filterJob?.let { handler.removeCallbacks(it) }
+        val steps = (ms / STEP_MS).coerceAtLeast(1)
+        var i = 0
+        skipFilterLevel(from)
+        val r = object : Runnable {
+            override fun run() {
+                i++
+                skipFilterLevel(from + (to - from) * (i.toFloat() / steps))
+                if (i < steps) {
+                    handler.postDelayed(this, STEP_MS.toLong())
+                } else {
+                    filterJob = null
+                    then?.invoke()
+                }
+            }
+        }
+        filterJob = r
+        handler.post(r)
     }
 
     private fun ramp(to: Float, ms: Int, skip: Boolean = false, then: (() -> Unit)? = null) {
-        if (!skip) { skipOutActive = false; pendingActions.clear() }
+        if (!skip) { skipOutActive = false; pendingActions.clear(); stopFilter() }
         job?.let { handler.removeCallbacks(it) }
         val from = fade
         val steps = (ms / STEP_MS).coerceAtLeast(1)
@@ -114,7 +149,7 @@ class FadingPlayer(
     }
 
     /** Aspetta che il player suoni davvero (dopo un salto deve ricaricare), poi alza il volume. */
-    private fun fadeInWhenReady(ms: Int) {
+    private fun fadeInWhenReady(ms: Int, withFilter: Boolean = false) {
         job?.let { handler.removeCallbacks(it) }
         var waited = 0
         val r = object : Runnable {
@@ -123,7 +158,14 @@ class FadingPlayer(
                 if (ready || waited >= READY_TIMEOUT_MS || !exo.playWhenReady) {
                     if (!ready) AppLog.w("Dissolvenza", "Brano non ancora pronto dopo $waited ms (stato=${exo.playbackState}, playWhenReady=${exo.playWhenReady})")
                     job = null
-                    if (exo.playWhenReady) ramp(1f, ms) else { fade = 1f; refreshVolume() }
+                    if (exo.playWhenReady) {
+                        if (withFilter) filterRamp(0f, 1f, ms) { skipFilterOff() }
+                        ramp(1f, ms, skip = withFilter)
+                    } else {
+                        fade = 1f
+                        refreshVolume()
+                        if (withFilter) stopFilter()
+                    }
                 } else {
                     waited += STEP_MS
                     handler.postDelayed(this, STEP_MS.toLong())
@@ -206,15 +248,26 @@ class FadingPlayer(
         skipOutActive = true
         val half = (total / 2).coerceAtLeast(200)
         AppLog.i("Dissolvenza", "Cambio brano a mano: esco in $half ms")
-        onSkipOut(half, exo.currentPosition * 1000)
-        ramp(0f, half, skip = true) {
-            skipOutActive = false
-            val actions = pendingActions.toList()
-            pendingActions.clear()
-            onSkipIn(half)
-            awaitNewTrack(half)
-            actions.forEach { it() }
+        skipFilterStart(true)
+        // il filtro parte subito, il volume dopo: il sink lavora in anticipo sulla riproduzione
+        filterRamp(1f, 0f, LEAD_MS + (half * 0.9f).toInt())
+        val startVolume = Runnable {
+            leadJob = null
+            ramp(0f, half, skip = true) {
+                skipOutActive = false
+                val actions = pendingActions.toList()
+                pendingActions.clear()
+                filterJob?.let { handler.removeCallbacks(it) }
+                filterJob = null
+                // il nuovo brano parte con il passa-alto chiuso (sottile) e si apre quando suona
+                skipFilterStart(false)
+                skipFilterLevel(0f)
+                awaitNewTrack(half)
+                actions.forEach { it() }
+            }
         }
+        leadJob = startVolume
+        handler.postDelayed(startVolume, LEAD_MS.toLong())
     }
 
     /** Aspetta che il player riporti il nuovo brano (o scade il tempo), poi alza il volume. */
@@ -228,9 +281,7 @@ class FadingPlayer(
                 AppLog.i("Dissolvenza", "Nuovo brano segnalato, stato=${exo.playbackState}, pronto=${exo.isPlaying}")
                 exo.removeListener(trigger)
                 handler.removeCallbacks(this)
-                // il flush del sink arriva dopo questo evento: si chiude solo più tardi
-                handler.postDelayed({ onSkipEnd() }, SKIP_END_DELAY_MS.toLong())
-                fadeInWhenReady(inMs)
+                fadeInWhenReady(inMs, withFilter = true)
             }
         }
         trigger = object : Player.Listener {
@@ -273,6 +324,6 @@ class FadingPlayer(
         private const val SEEK_IN_MS = 160
         private const val READY_TIMEOUT_MS = 2000
         private const val NEW_TRACK_TIMEOUT_MS = 1500
-        private const val SKIP_END_DELAY_MS = 1500
+        private const val LEAD_MS = 250
     }
 }

@@ -398,7 +398,7 @@ class ProcessingAudioSink(
     }
 
     override fun flush() {
-        autoMixTaps.eq.onFlush()
+        autoMixTaps.eq.resetFilter()
         autoMixTaps.kicks.reset()
         pending = null
         eosQueued = false
