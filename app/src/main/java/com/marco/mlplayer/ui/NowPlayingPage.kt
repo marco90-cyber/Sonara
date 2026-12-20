@@ -248,9 +248,17 @@ fun NowPlayingPage(env: AppEnv) {
                     } else {
                         Icon(Icons.Filled.MusicNote, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(side / 3))
                     }
+                    // testo sopra la copertina (si apre e si chiude dal pulsante Testo)
+                    val lyricsOn = env.settings.lyricsOnCover && t != null
+                    if (lyricsOn) LyricsOnCover(
+                        env,
+                        onExpand = { env.openPage(Overlay.Lyrics) },
+                        onClose = { env.settings.lyricsOnCover = false },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     // Mi piace e non mi piace, in basso a sinistra sulla copertina
                     val yi = t?.let { Yt.itemOf(it) }
-                    if (yi != null) {
+                    if (yi != null && !lyricsOn) {
                         val fav = env.app.ytStore.isFavorite(yi.videoId)
                         val dis = env.app.ytStore.isDisliked(yi.videoId)
                         Row(
@@ -290,8 +298,13 @@ fun NowPlayingPage(env: AppEnv) {
                         val chip = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = cs.surfaceContainerHighest.copy(alpha = 0.85f), contentColor = cs.onSurface
                         )
-                        FilledTonalIconButton(onClick = { fb.tapScreen(); env.openPage(Overlay.Lyrics) }, colors = chip) {
-                            Icon(Icons.Filled.Lyrics, contentDescription = "Testo")
+                        FilledTonalIconButton(
+                            onClick = { fb.tapScreen(); env.settings.lyricsOnCover = !env.settings.lyricsOnCover },
+                            colors = if (env.settings.lyricsOnCover) IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = cs.primary, contentColor = cs.onPrimary
+                            ) else chip,
+                        ) {
+                            Icon(Icons.Filled.Lyrics, contentDescription = "Testo sopra la copertina")
                         }
                         FilledTonalIconButton(onClick = { fb.tapScreen(); env.showTrackMenu = true }, colors = chip) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "Altre azioni del brano")
@@ -447,12 +460,21 @@ fun QueueSheet(env: AppEnv) {
     val tracks = e.queueTracks
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (e.queueIndex - 2).coerceAtLeast(0))
+    var saving by remember { mutableStateOf(false) }
+    var saveName by remember { mutableStateOf("") }
+    val queueItems = tracks.mapNotNull { Yt.itemOf(it) }
     ModalBottomSheet(onDismissRequest = { env.showQueue = false }, sheetState = state, containerColor = cs.surfaceContainerLow) {
-        Text(
-            "Coda · ${tracks.size} brani",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(start = 24.dp, bottom = 8.dp)
-        )
+        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Coda · ${tracks.size} brani",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f)
+            )
+            androidx.compose.material3.TextButton(
+                enabled = queueItems.isNotEmpty(),
+                onClick = { saveName = "Coda del ${java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date())}"; saving = true },
+            ) { Text("Salva come playlist") }
+        }
         LazyColumn(state = list, modifier = Modifier.fillMaxWidth()) {
             itemsIndexed(tracks) { i, tr ->
                 val now = i == e.queueIndex
@@ -478,6 +500,19 @@ fun QueueSheet(env: AppEnv) {
         }
         Spacer(Modifier.height(16.dp))
     }
+    if (saving) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { saving = false },
+        title = { Text("Salva la coda come playlist") },
+        text = { androidx.compose.material3.OutlinedTextField(value = saveName, onValueChange = { saveName = it }, singleLine = true, label = { Text("Nome") }) },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                val p = env.app.ytStore.createPlaylistWith(saveName, queueItems)
+                saving = false
+                env.message = "Playlist «${p.name}» creata con ${p.items.size} brani"
+            }) { Text("Salva") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { saving = false }) { Text("Annulla") } },
+    )
 }
 
 /** Apre la pagina dell'artista (il primo se sono più d'uno): lo cerco su YouTube Music e lo mostro nella Home. */

@@ -147,6 +147,8 @@ class Settings(context: Context) {
     var lyricsScale by FloatPref(sp, "lyrics_scale", 1f)
     var lyricsTranslate by BoolPref(sp, "lyrics_translate", false)
     var lyricsRomanize by BoolPref(sp, "lyrics_romanize", false)
+    /** Nel lettore il testo si apre sopra la copertina (invece che in una pagina a parte). */
+    var lyricsOnCover by BoolPref(sp, "lyrics_on_cover", true)
     /** Salva i testi trovati anche dentro i file (tag LYRICS). */
     var lyricsSaveToFile by BoolPref(sp, "lyrics_save_file", true)
     /** Modello Whisper per generare i testi: 0 = Base, 1 = Small. */

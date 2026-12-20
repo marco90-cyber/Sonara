@@ -316,6 +316,24 @@ class MainActivity : ComponentActivity(), Actions {
         }
     }
 
+    override fun shareFile(fileName: String, text: String, mime: String, subject: String) {
+        try {
+            val dir = java.io.File(cacheDir, "export").apply { mkdirs() }
+            val file = java.io.File(dir, fileName).also { it.writeText(text) }
+            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, subject))
+        } catch (e: Exception) {
+            AppLog.e("App", "Condivisione del file non riuscita", e)
+            (application as MLPlayerApp).env.message = "Esportazione non riuscita (dettagli nel log)"
+        }
+    }
+
     override fun shareLog() {
         try {
             val file = AppLog.exportFile(this)

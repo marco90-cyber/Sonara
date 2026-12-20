@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.outlined.LightMode as LightModeOutlined
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -288,6 +289,59 @@ fun LyricsPage(env: AppEnv) {
     if (t != null && showAi) LyricsAiDialog(env, t) { showAi = false }
 }
 
+/**
+ * Il testo sopra la copertina, dentro il lettore: nessuna pagina a parte.
+ * In alto a destra: apri la pagina completa (opzioni, fonti, scarto) o torna alla copertina.
+ */
+@Composable
+fun LyricsOnCover(env: AppEnv, onExpand: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val e = env.engine
+    val t = e.currentTrack
+    val store = env.lyrics
+    val s = env.settings
+    val base = MaterialTheme.colorScheme
+    LaunchedEffect(t?.id) { if (t != null) store.load(t) }
+    LaunchedEffect(store.lyrics, s.lyricsTranslate) { if (s.lyricsTranslate) store.loadTranslation() }
+    LaunchedEffect(store.lyrics, s.lyricsRomanize) { if (s.lyricsRomanize) store.loadRomanization() }
+    val onDark = base.copy(
+        primary = Color.White, onPrimary = Color(0xFF1B1B1B),
+        onSurface = Color.White, onSurfaceVariant = Color.White.copy(alpha = 0.72f),
+    )
+    MaterialTheme(colorScheme = onDark, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+        val cs = MaterialTheme.colorScheme
+        val l = store.lyrics
+        Box(modifier.background(Color.Black.copy(alpha = 0.68f))) {
+            when {
+                t == null -> Center("Nessun brano in riproduzione")
+                store.loading -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(12.dp))
+                    Text("Cerco il testo…", color = cs.onSurfaceVariant)
+                }
+                l == null || l.isEmpty -> Column(
+                    Modifier.align(Alignment.Center).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Filled.Lyrics, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(40.dp))
+                    Text("Nessun testo trovato", style = MaterialTheme.typography.titleMedium)
+                    FilledTonalButton(onClick = onExpand) { Text("Scegli la fonte") }
+                }
+                l!!.synced -> SyncedLyrics(env, t!!, l.lines, compact = true)
+                else -> PlainLyrics(env, l!!.lines)
+            }
+            Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                IconButton(onClick = { env.feedback.tapScreen(); onExpand() }) {
+                    Icon(Icons.Filled.OpenInFull, contentDescription = "Apri la pagina del testo", tint = cs.onSurface)
+                }
+                IconButton(onClick = { env.feedback.tapScreen(); onClose() }) {
+                    Icon(Icons.Filled.Close, contentDescription = "Torna alla copertina", tint = cs.onSurface)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Center(text: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -298,7 +352,7 @@ private fun Center(text: String) {
 // ---------------------------------------------------------------- testo sincronizzato
 
 @Composable
-private fun SyncedLyrics(env: AppEnv, t: Track, lines: List<LLine>) {
+private fun SyncedLyrics(env: AppEnv, t: Track, lines: List<LLine>, compact: Boolean = false) {
     val e = env.engine
     val store = env.lyrics
     val s = env.settings
@@ -337,8 +391,9 @@ private fun SyncedLyrics(env: AppEnv, t: Track, lines: List<LLine>) {
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 320.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+            contentPadding = if (compact) PaddingValues(start = 16.dp, end = 16.dp, top = 56.dp, bottom = 96.dp)
+                else PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 320.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 22.dp)
         ) {
             itemsIndexed(lines) { i, line ->
                 val active = i == current
@@ -355,7 +410,7 @@ private fun SyncedLyrics(env: AppEnv, t: Track, lines: List<LLine>) {
                         .padding(vertical = 4.dp)
                 ) {
                     // parole che si alzano mentre vengono cantate, righe lontane sfumate (stile LastWave)
-                    LyricRow(line, active, dist, if (active) now else 0L, (30 * scale).sp, s.lyricsStyle)
+                    LyricRow(line, active, dist, if (active) now else 0L, ((if (compact) 21 else 30) * scale).sp, s.lyricsStyle)
                     store.romanization?.getOrNull(i)?.takeIf { it.isNotBlank() && s.lyricsRomanize }?.let {
                         Text(it, fontSize = (16 * scale).sp, fontStyle = FontStyle.Italic, color = cs.onSurfaceVariant.copy(alpha = if (active) 1f else 0.6f))
                     }

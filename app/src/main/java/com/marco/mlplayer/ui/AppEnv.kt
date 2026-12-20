@@ -31,6 +31,8 @@ interface Actions {
     fun pickDownloadFolder()
     fun openUrl(url: String)
     fun shareLog()
+    /** Crea un file con [text] e lo condivide (per esempio una playlist .m3u8). */
+    fun shareFile(fileName: String, text: String, mime: String, subject: String)
     /** Crea il file con tutti i dati e lo condivide. */
     fun exportData()
     /** Fa scegliere il file di un altro telefono e lo importa (poi l'app riparte). */

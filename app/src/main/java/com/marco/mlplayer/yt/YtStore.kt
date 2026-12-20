@@ -96,6 +96,18 @@ class YtStore(context: Context) {
         return p
     }
 
+    /** Crea una playlist già piena (per esempio dalla coda), senza doppioni. */
+    fun createPlaylistWith(name: String, items: List<Yt.Item>): MyPlaylist {
+        val p = MyPlaylist(
+            "p" + System.currentTimeMillis().toString(36) + (0..999).random(),
+            name.trim().ifEmpty { "Nuova playlist" },
+            items.distinctBy { it.videoId },
+        )
+        myPlaylists = listOf(p) + myPlaylists
+        save()
+        return p
+    }
+
     fun renamePlaylist(id: String, name: String) {
         val n = name.trim()
         if (n.isEmpty()) return

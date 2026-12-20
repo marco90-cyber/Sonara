@@ -550,6 +550,17 @@ private fun PlaylistsSection(env: AppEnv) {
             BackRow(open.name) { LibUi.myOpen = null }
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { name = open.name; renaming = true }) { Text("Rinomina") }
+                OutlinedButton(
+                    enabled = open.items.isNotEmpty(),
+                    onClick = {
+                        env.actions?.shareFile(
+                            com.marco.mlplayer.yt.PlaylistExport.fileName(open.name),
+                            com.marco.mlplayer.yt.PlaylistExport.m3u8(open.name, open.items),
+                            "audio/x-mpegurl",
+                            "Playlist ${open.name}",
+                        )
+                    },
+                ) { Text("Esporta .m3u8") }
                 OutlinedButton(onClick = { deleting = true }) { Text("Elimina") }
             }
             if (open.items.isEmpty()) {
