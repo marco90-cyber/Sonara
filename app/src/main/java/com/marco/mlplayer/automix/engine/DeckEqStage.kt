@@ -90,10 +90,8 @@ class DeckEqStage {
         armed.set(Command(null, null, sweep = sweep, filter = filter))
     }
 
-    /** Annulla il filtro armato (il cambio brano non c'è stato). */
-    fun disarm() {
-        armed.set(null)
-    }
+    /** Annulla il filtro armato; true se era ancora in attesa, cioè il flush non c'è stato. */
+    fun disarm(): Boolean = armed.getAndSet(null) != null
 
     /** Chiamata dal sink quando svuota i buffer: azzera lo storico dei filtri e fa partire quello armato. */
     fun onFlush() {

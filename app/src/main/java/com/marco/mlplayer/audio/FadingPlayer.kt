@@ -224,7 +224,8 @@ class FadingPlayer(
                 finished = true
                 exo.removeListener(trigger)
                 handler.removeCallbacks(this)
-                onSkipEnd()
+                // il flush del sink arriva dopo questo evento: si chiude solo più tardi
+                handler.postDelayed({ onSkipEnd() }, SKIP_END_DELAY_MS.toLong())
                 fadeInWhenReady(inMs)
             }
         }
@@ -268,5 +269,6 @@ class FadingPlayer(
         private const val SEEK_IN_MS = 160
         private const val READY_TIMEOUT_MS = 2000
         private const val NEW_TRACK_TIMEOUT_MS = 1500
+        private const val SKIP_END_DELAY_MS = 1500
     }
 }

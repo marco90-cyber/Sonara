@@ -199,7 +199,8 @@ class AudioEngine(
                 )
             }
         }
-        fader.onSkipEnd = { sink.autoMixTaps.eq.disarm() }
+        // se il flush non c'è stato (il cambio non è avvenuto) il filtro in uscita va riaperto, altrimenti il brano resta ovattato
+        fader.onSkipEnd = { if (sink.autoMixTaps.eq.disarm()) sink.autoMixTaps.eq.restore(300_000L) }
         // il player costruisce il sink subito: serve per le prese di AutoMix
         return Deck(exo, processor, sink, fader)
     }
