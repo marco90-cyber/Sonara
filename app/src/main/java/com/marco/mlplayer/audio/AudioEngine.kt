@@ -176,6 +176,8 @@ class AudioEngine(
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         exo.addAnalyticsListener(trackListener)
+        // il brano successivo della coda si scarica già nei primi secondi: il cambio a mano parte subito
+        if (primary) exo.preloadConfiguration = ExoPlayer.PreloadConfiguration(4_000_000L)
         val fader = FadingPlayer(exo, { settings.dsp.fades }) { settings.volume }
         if (primary) fader.refreshVolume() else exo.volume = 0f
         fader.onUserSeek = { coordinator.endTransition() }
@@ -186,8 +188,8 @@ class AudioEngine(
                 val at = (posUs - SINK_LEAD_US).coerceAtLeast(0L)
                 sink.autoMixTaps.eq.schedule(
                     null, null,
-                    sweep = com.marco.mlplayer.automix.engine.EqAutomation(at, 1f, 0f, outMs * 1000L),
-                    filter = com.marco.mlplayer.automix.engine.DjFilter(highPass = false, targetHz = 300.0, q = 2.4),
+                    sweep = com.marco.mlplayer.automix.engine.EqAutomation(at, 1f, 0f, outMs * 700L),
+                    filter = com.marco.mlplayer.automix.engine.DjFilter(highPass = false, targetHz = 450.0, q = 3.6),
                 )
             }
         }
@@ -195,7 +197,7 @@ class AudioEngine(
             if (sink.tapsAvailable) {
                 sink.autoMixTaps.eq.armForNextFlush(
                     com.marco.mlplayer.automix.engine.EqAutomation(0L, 0f, 1f, inMs * 1000L),
-                    com.marco.mlplayer.automix.engine.DjFilter(highPass = true, targetHz = 1800.0, q = 2.4),
+                    com.marco.mlplayer.automix.engine.DjFilter(highPass = true, targetHz = 2400.0, q = 3.6),
                 )
             }
         }

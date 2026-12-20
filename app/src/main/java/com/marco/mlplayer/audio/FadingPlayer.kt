@@ -5,6 +5,7 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.marco.mlplayer.util.AppLog
 import kotlin.math.PI
 import kotlin.math.cos
 
@@ -120,6 +121,7 @@ class FadingPlayer(
             override fun run() {
                 val ready = exo.playbackState == Player.STATE_READY && exo.isPlaying
                 if (ready || waited >= READY_TIMEOUT_MS || !exo.playWhenReady) {
+                    if (!ready) AppLog.w("Dissolvenza", "Brano non ancora pronto dopo $waited ms (stato=${exo.playbackState}, playWhenReady=${exo.playWhenReady})")
                     job = null
                     if (exo.playWhenReady) ramp(1f, ms) else { fade = 1f; refreshVolume() }
                 } else {
@@ -203,6 +205,7 @@ class FadingPlayer(
         if (skipOutActive) return
         skipOutActive = true
         val half = (total / 2).coerceAtLeast(200)
+        AppLog.i("Dissolvenza", "Cambio brano a mano: esco in $half ms")
         onSkipOut(half, exo.currentPosition * 1000)
         ramp(0f, half, skip = true) {
             skipOutActive = false
@@ -222,6 +225,7 @@ class FadingPlayer(
             override fun run() {
                 if (finished) return
                 finished = true
+                AppLog.i("Dissolvenza", "Nuovo brano segnalato, stato=${exo.playbackState}, pronto=${exo.isPlaying}")
                 exo.removeListener(trigger)
                 handler.removeCallbacks(this)
                 // il flush del sink arriva dopo questo evento: si chiude solo più tardi
