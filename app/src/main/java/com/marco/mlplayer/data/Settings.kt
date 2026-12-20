@@ -143,6 +143,10 @@ class Settings(context: Context) {
     // Testi
     /** Animazione del testo: 0 = classico, 1 = Flow, 2 = Halo, 3 = Letter Motion. */
     var lyricsStyle by IntPref(sp, "lyrics_style", 0)
+    /** Dissolvenza quando cambi brano a mano: il brano che esce si ovatta, quello che entra si apre dagli alti. */
+    var skipFade by BoolPref(sp, "skip_fade", true)
+    /** Durata totale in millisecondi: metà per uscire, metà per entrare. */
+    var skipFadeMs by IntPref(sp, "skip_fade_ms", 1500)
     /** Dimensione del testo nella pagina Testo (0,7 .. 1,6). */
     var lyricsScale by FloatPref(sp, "lyrics_scale", 1f)
     var lyricsTranslate by BoolPref(sp, "lyrics_translate", false)

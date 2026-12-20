@@ -31,6 +31,21 @@ class FadingPlayer(
     /** Chiamata prima di un salto o di una coda nuova: AutoMix chiude il passaggio in corso. */
     var onUserSeek: () -> Unit = {}
 
+    /** Durata totale (ms) della dissolvenza al cambio brano a mano; 0 = solo quella breve anti-click. */
+    var skipFadeMs: () -> Int = { 0 }
+
+    /** Il brano comincia a uscire: [outMs] di dissolvenza, [positionUs] è dove siamo nel brano. */
+    var onSkipOut: (outMs: Int, positionUs: Long) -> Unit = { _, _ -> }
+
+    /** Subito prima del cambio: prepara l'ingresso del nuovo brano ([inMs] di dissolvenza). */
+    var onSkipIn: (inMs: Int) -> Unit = {}
+
+    /** Il nuovo brano è partito (o il cambio non c'è stato): niente resta in sospeso. */
+    var onSkipEnd: () -> Unit = {}
+
+    private var skipOutActive = false
+    private val pendingActions = mutableListOf<() -> Unit>()
+
     /** Ferma la dissolvenza senza toccare il volume (quando questo player diventa o smette di essere quello attivo). */
     fun resetFade() {
         cancel()
@@ -67,9 +82,12 @@ class FadingPlayer(
         job?.let { handler.removeCallbacks(it) }
         job = null
         pausing = false
+        skipOutActive = false
+        pendingActions.clear()
     }
 
-    private fun ramp(to: Float, ms: Int, then: (() -> Unit)? = null) {
+    private fun ramp(to: Float, ms: Int, skip: Boolean = false, then: (() -> Unit)? = null) {
+        if (!skip) { skipOutActive = false; pendingActions.clear() }
         job?.let { handler.removeCallbacks(it) }
         val from = fade
         val steps = (ms / STEP_MS).coerceAtLeast(1)
@@ -172,16 +190,75 @@ class FadingPlayer(
         }
     }
 
+    /**
+     * Cambio brano a mano con dissolvenza lunga: il brano esce (volume giù e filtro verso i bassi), poi
+     * il nuovo entra (volume su e filtro che si apre dagli alti). Più tocchi di fila si sommano.
+     */
+    private fun changedTrack(action: () -> Unit) {
+        val total = skipFadeMs()
+        if (total <= 0 || !enabled() || !exo.isPlaying) { fadedSeek(action); return }
+        onUserSeek()
+        pausing = false
+        pendingActions += action
+        if (skipOutActive) return
+        skipOutActive = true
+        val half = (total / 2).coerceAtLeast(200)
+        onSkipOut(half, exo.currentPosition * 1000)
+        ramp(0f, half, skip = true) {
+            skipOutActive = false
+            val actions = pendingActions.toList()
+            pendingActions.clear()
+            onSkipIn(half)
+            awaitNewTrack(half)
+            actions.forEach { it() }
+        }
+    }
+
+    /** Aspetta che il player riporti il nuovo brano (o scade il tempo), poi alza il volume. */
+    private fun awaitNewTrack(inMs: Int) {
+        var finished = false
+        lateinit var trigger: Player.Listener
+        val finish = object : Runnable {
+            override fun run() {
+                if (finished) return
+                finished = true
+                exo.removeListener(trigger)
+                handler.removeCallbacks(this)
+                onSkipEnd()
+                fadeInWhenReady(inMs)
+            }
+        }
+        trigger = object : Player.Listener {
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                handler.post(finish)
+            }
+        }
+        exo.addListener(trigger)
+        handler.postDelayed(finish, NEW_TRACK_TIMEOUT_MS.toLong())
+    }
+
     override fun seekTo(positionMs: Long) = fadedSeek { super.seekTo(positionMs) }
-    override fun seekTo(mediaItemIndex: Int, positionMs: Long) = fadedSeek { super.seekTo(mediaItemIndex, positionMs) }
+    override fun seekTo(mediaItemIndex: Int, positionMs: Long) =
+        if (mediaItemIndex != exo.currentMediaItemIndex && mediaItemIndex in 0 until exo.mediaItemCount)
+            changedTrack { super.seekTo(mediaItemIndex, positionMs) }
+        else fadedSeek { super.seekTo(mediaItemIndex, positionMs) }
     override fun seekToDefaultPosition() = fadedSeek { super.seekToDefaultPosition() }
-    override fun seekToDefaultPosition(mediaItemIndex: Int) = fadedSeek { super.seekToDefaultPosition(mediaItemIndex) }
+    override fun seekToDefaultPosition(mediaItemIndex: Int) =
+        if (mediaItemIndex != exo.currentMediaItemIndex && mediaItemIndex in 0 until exo.mediaItemCount)
+            changedTrack { super.seekToDefaultPosition(mediaItemIndex) }
+        else fadedSeek { super.seekToDefaultPosition(mediaItemIndex) }
     override fun seekBack() = fadedSeek { super.seekBack() }
     override fun seekForward() = fadedSeek { super.seekForward() }
-    override fun seekToNext() = fadedSeek { super.seekToNext() }
-    override fun seekToPrevious() = fadedSeek { super.seekToPrevious() }
-    override fun seekToNextMediaItem() = fadedSeek { super.seekToNextMediaItem() }
-    override fun seekToPreviousMediaItem() = fadedSeek { super.seekToPreviousMediaItem() }
+    override fun seekToNext() =
+        if (exo.hasNextMediaItem()) changedTrack { super.seekToNext() } else fadedSeek { super.seekToNext() }
+    override fun seekToPrevious() =
+        if (exo.hasPreviousMediaItem() && exo.currentPosition <= exo.maxSeekToPreviousPosition)
+            changedTrack { super.seekToPrevious() }
+        else fadedSeek { super.seekToPrevious() }
+    override fun seekToNextMediaItem() =
+        if (exo.hasNextMediaItem()) changedTrack { super.seekToNextMediaItem() } else fadedSeek { super.seekToNextMediaItem() }
+    override fun seekToPreviousMediaItem() =
+        if (exo.hasPreviousMediaItem()) changedTrack { super.seekToPreviousMediaItem() } else fadedSeek { super.seekToPreviousMediaItem() }
 
     companion object {
         private const val STEP_MS = 10
@@ -190,5 +267,6 @@ class FadingPlayer(
         private const val SEEK_OUT_MS = 60
         private const val SEEK_IN_MS = 160
         private const val READY_TIMEOUT_MS = 2000
+        private const val NEW_TRACK_TIMEOUT_MS = 1500
     }
 }

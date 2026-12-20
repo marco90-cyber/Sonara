@@ -80,6 +80,27 @@ class DeckEqStage {
         command.set(null)
     }
 
+    private val armed = AtomicReference<Command?>(null)
+
+    /**
+     * Prepara un filtro che parte al prossimo flush (cambio brano a mano): così non si sente nulla
+     * del brano vecchio e il nuovo entra già filtrato, anche se il sink lavora in anticipo.
+     */
+    fun armForNextFlush(sweep: EqAutomation, filter: DjFilter) {
+        armed.set(Command(null, null, sweep = sweep, filter = filter))
+    }
+
+    /** Annulla il filtro armato (il cambio brano non c'è stato). */
+    fun disarm() {
+        armed.set(null)
+    }
+
+    /** Chiamata dal sink quando svuota i buffer: azzera lo storico dei filtri e fa partire quello armato. */
+    fun onFlush() {
+        resetFilter()
+        armed.getAndSet(null)?.let { command.set(it) }
+    }
+
     /** A seek or flush discards the filter history, never the schedule. */
     fun resetFilter() {
         highPass.reset()

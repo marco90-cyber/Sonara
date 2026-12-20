@@ -263,6 +263,19 @@ fun AppEnv.playbackScreen(): MenuScreen = MenuScreen("Riproduzione") {
             sub = "Passa i bassi da un brano all'altro sul tempo, così le due linee di basso non si sommano"
         ) { settings.autoMixBassSwap = it } else null,
         toggleItem(
+            "Dissolvenza al cambio brano", settings.skipFade,
+            sub = "Quando passi a un altro brano a mano: quello che esce si ovatta verso i bassi, quello che entra si apre dagli alti"
+        ) { settings.skipFade = it },
+        if (settings.skipFade) MenuItem(
+            "Durata della dissolvenza",
+            sub = "Metà per uscire, metà per entrare",
+            value = "%.1f s".format(java.util.Locale.ITALY, settings.skipFadeMs / 1000f),
+        ) {
+            val opts = listOf(500, 1000, 1500, 2000, 3000, 5000)
+            val i = opts.indexOf(settings.skipFadeMs)
+            settings.skipFadeMs = opts[(i + 1) % opts.size]
+        } else null,
+        toggleItem(
             "Radio infinita", settings.infiniteRadio,
             sub = "Quando la coda sta finendo, accoda brani simili da YouTube Music (non con Casuale o Ripeti)"
         ) { settings.infiniteRadio = it },

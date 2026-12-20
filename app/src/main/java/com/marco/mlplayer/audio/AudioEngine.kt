@@ -61,6 +61,9 @@ class AudioEngine(
         val controls: FadingPlayer,
     )
 
+    /** Il sink lavora un po' in anticipo sulla riproduzione: il filtro in uscita parte prima del volume. */
+    private val SINK_LEAD_US = 250_000L
+
     private lateinit var active: Deck
     private var standby: Deck? = null
     /** Il deck che sta sfumando dopo il passaggio di consegne. */
@@ -176,6 +179,27 @@ class AudioEngine(
         val fader = FadingPlayer(exo, { settings.dsp.fades }) { settings.volume }
         if (primary) fader.refreshVolume() else exo.volume = 0f
         fader.onUserSeek = { coordinator.endTransition() }
+        // dissolvenza al cambio brano a mano: esce con un filtro verso i bassi, entra aprendosi dagli alti
+        fader.skipFadeMs = { if (settings.skipFade) settings.skipFadeMs else 0 }
+        fader.onSkipOut = { outMs, posUs ->
+            if (sink.tapsAvailable) {
+                val at = (posUs - SINK_LEAD_US).coerceAtLeast(0L)
+                sink.autoMixTaps.eq.schedule(
+                    null, null,
+                    sweep = com.marco.mlplayer.automix.engine.EqAutomation(at, 1f, 0f, outMs * 1000L),
+                    filter = com.marco.mlplayer.automix.engine.DjFilter(highPass = false, targetHz = 300.0, q = 2.4),
+                )
+            }
+        }
+        fader.onSkipIn = { inMs ->
+            if (sink.tapsAvailable) {
+                sink.autoMixTaps.eq.armForNextFlush(
+                    com.marco.mlplayer.automix.engine.EqAutomation(0L, 0f, 1f, inMs * 1000L),
+                    com.marco.mlplayer.automix.engine.DjFilter(highPass = true, targetHz = 1800.0, q = 2.4),
+                )
+            }
+        }
+        fader.onSkipEnd = { sink.autoMixTaps.eq.disarm() }
         // il player costruisce il sink subito: serve per le prese di AutoMix
         return Deck(exo, processor, sink, fader)
     }
