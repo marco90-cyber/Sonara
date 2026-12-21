@@ -156,7 +156,7 @@ class AudioEngine(
                     .setEnableAudioTrackPlaybackParams(true)
                     .build()
                 // Il DSP gira prima del sink: il sink di Media3 salta i processori per il PCM 24/32 bit.
-                return ProcessingAudioSink(inner, processor, outputMonitor, outputs, { settings.adaptiveOutput }) { settings.autoMix }
+                return ProcessingAudioSink(inner, processor, outputMonitor, outputs, { settings.adaptiveOutput }) { settings.autoMix || settings.skipFade }
                     .also { sink = it }
             }
         }
@@ -177,7 +177,8 @@ class AudioEngine(
         if (primary) exo.preloadConfiguration = ExoPlayer.PreloadConfiguration(4_000_000L)
         val fader = FadingPlayer(exo, { settings.dsp.fades }) { settings.volume }
         if (primary) fader.refreshVolume() else exo.volume = 0f
-        fader.onUserSeek = { coordinator.endTransition() }
+        fader.onUserSeek = { endMix() }
+        fader.crossSkip = { index, startMs -> crossSkip(index, startMs) }
         // dissolvenza al cambio brano a mano: esce con un filtro verso i bassi, entra aprendosi dagli alti
         fader.skipFadeMs = { if (settings.skipFade) settings.skipFadeMs else 0 }
         var skipLive: com.marco.mlplayer.automix.engine.LiveAutomation? = null
@@ -185,7 +186,7 @@ class AudioEngine(
             skipLive?.level = 1f
             skipLive = null
             if (sink.tapsAvailable) {
-                val live = com.marco.mlplayer.automix.engine.LiveAutomation(if (outgoing) 1f else 0f)
+                val live = com.marco.mlplayer.automix.engine.LiveAutomation(if (outgoing) OPEN_LIVE else 0f)
                 skipLive = live
                 // risonanza alta come nei passaggi corti di AutoMix; l'uscita ovatta, l'ingresso parte sottile
                 val filter = if (outgoing) com.marco.mlplayer.automix.engine.DjFilter(highPass = false, targetHz = 450.0, q = 3.6)
@@ -193,7 +194,7 @@ class AudioEngine(
                 sink.autoMixTaps.eq.schedule(null, null, sweep = live, filter = filter)
             }
         }
-        fader.skipFilterLevel = { skipLive?.level = it.coerceIn(0f, 1f) }
+        fader.skipFilterLevel = { skipLive?.level = it.coerceIn(0f, OPEN_LIVE) }
         fader.skipFilterOff = {
             skipLive?.level = 1f
             skipLive = null
@@ -226,6 +227,136 @@ class AudioEngine(
                 AppLog.i("Audio", "AudioTrack aperto: $trackSampleRate Hz, $trackEncoding, offload=$trackOffload")
             }
         }
+    }
+
+
+    // ------------------------------------------------------------------ cambio brano a mano con sovrapposizione
+
+    private class Cross(val out: Deck, val inc: Deck, val total: Int) {
+        var outLive: com.marco.mlplayer.automix.engine.LiveAutomation? = null
+        var inLive: com.marco.mlplayer.automix.engine.LiveAutomation? = null
+        var startedAt = 0L
+        var step: Runnable? = null
+        var poll: Runnable? = null
+    }
+
+    private var cross: Cross? = null
+
+    /** Chiude subito ogni passaggio a mano e ogni passaggio di AutoMix. */
+    private fun endMix() {
+        finishCross()
+        coordinator.endTransition()
+    }
+
+    /** Interrompe la sovrapposizione: se era già partita, il brano nuovo resta e quello vecchio si ferma. */
+    private fun finishCross() {
+        val c = cross ?: return
+        cross = null
+        c.poll?.let(mixHandler::removeCallbacks)
+        c.step?.let(mixHandler::removeCallbacks)
+        c.outLive?.level = 1f
+        c.inLive?.level = 1f
+        if (c.startedAt == 0L) {
+            // il brano nuovo non aveva ancora cominciato: si scarta, il vecchio non si è mai fermato
+            c.inc.player.run { volume = 0f; stop(); clearMediaItems() }
+            c.inc.sink.autoMixTaps.eq.clear()
+            return
+        }
+        fading?.player?.run { stop(); clearMediaItems() }
+        fading?.sink?.autoMixTaps?.eq?.clear()
+        fading = null
+        active.sink.autoMixTaps.eq.clear()
+        active.controls.refreshVolume()
+        AppLog.i("Dissolvenza", "Sovrapposizione chiusa")
+    }
+
+    /**
+     * Cambio brano a mano: il brano nuovo si prepara su un secondo deck mentre il vecchio continua a suonare,
+     * poi i due si incrociano (uscente: filtro verso i bassi, entrante: si apre dagli alti).
+     * False se non si può (uscita non float, durata 0...): allora vale la dissolvenza semplice.
+     */
+    private fun crossSkip(target: Int, startMs: Long): Boolean {
+        val total = if (settings.skipFade) settings.skipFadeMs else 0
+        val old = active
+        val o = old.player
+        if (total <= 0 || target !in 0 until o.mediaItemCount || !o.isPlaying || fading != null) return false
+        if (!old.sink.tapsAvailable) {
+            AppLog.i("Dissolvenza", "Sovrapposizione non possibile su questa uscita: dissolvenza semplice")
+            return false
+        }
+        val deck = standby ?: createDeck(primary = false).also { standby = it }
+        val s = deck.player
+        val c = Cross(old, deck, total)
+        cross = c
+        s.volume = 0f
+        s.playbackParameters = o.playbackParameters
+        val items = (0 until o.mediaItemCount).map(o::getMediaItemAt)
+        val start = startMs.coerceAtLeast(0L)
+        val cued = start == 0L && s.mediaItemCount == items.size && s.currentMediaItemIndex == target &&
+            s.currentMediaItem?.mediaId == items[target].mediaId && s.playbackState != Player.STATE_IDLE
+        if (!cued) {
+            s.setMediaItems(items, target, start)
+            s.prepare()
+        }
+        // il passa-alto chiuso c'è prima che il brano suoni: non entra nulla di non filtrato
+        c.inLive = com.marco.mlplayer.automix.engine.LiveAutomation(0f).also {
+            deck.sink.autoMixTaps.eq.schedule(null, null, sweep = it, filter = com.marco.mlplayer.automix.engine.DjFilter(highPass = true, targetHz = 2400.0, q = 3.6))
+        }
+        s.playWhenReady = true
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        AppLog.i("Dissolvenza", "Cambio brano a mano: preparo il brano $target sul secondo deck (precaricato=$cued)")
+        val poll = object : Runnable {
+            override fun run() {
+                if (cross !== c) return
+                val waited = android.os.SystemClock.elapsedRealtime() - t0
+                when {
+                    s.playbackState == Player.STATE_READY && s.isPlaying -> {
+                        AppLog.i("Dissolvenza", "Brano nuovo pronto dopo $waited ms: inizio la sovrapposizione")
+                        startCross(c)
+                    }
+                    waited > CROSS_TIMEOUT_MS || s.playerError != null -> {
+                        AppLog.w("Dissolvenza", "Brano nuovo non pronto dopo $waited ms: cambio diretto")
+                        finishCross()
+                        o.seekTo(target, start)
+                    }
+                    else -> mixHandler.postDelayed(this, 20L)
+                }
+            }
+        }
+        c.poll = poll
+        mixHandler.post(poll)
+        return true
+    }
+
+    private fun startCross(c: Cross) {
+        val outTaps = c.out.sink.autoMixTaps.eq
+        c.outLive = com.marco.mlplayer.automix.engine.LiveAutomation(OPEN_LIVE).also {
+            outTaps.schedule(null, null, sweep = it, filter = com.marco.mlplayer.automix.engine.DjFilter(highPass = false, targetHz = 450.0, q = 3.6))
+        }
+        // l'interfaccia segue subito il brano nuovo; il vecchio continua a sfumare come deck "fading"
+        swapDecks(c.inc.player)
+        c.startedAt = android.os.SystemClock.elapsedRealtime()
+        val base = { settings.volume }
+        val step = object : Runnable {
+            override fun run() {
+                if (cross !== c) return
+                val p = ((android.os.SystemClock.elapsedRealtime() - c.startedAt).toFloat() / c.total).coerceIn(0f, 1f)
+                val headroom = 1f - 0.15f * kotlin.math.sin(p * Math.PI.toFloat())
+                c.out.player.volume = (kotlin.math.cos(p * Math.PI.toFloat() / 2f) * headroom * base()).coerceIn(0f, 1f)
+                c.inc.player.volume = (kotlin.math.sin(p * Math.PI.toFloat() / 2f) * headroom * base()).coerceIn(0f, 1f)
+                // i filtri si muovono prima del volume: il vecchio brano diventa bassi, il nuovo si apre
+                c.outLive?.level = (OPEN_LIVE - p * 1.4f).coerceIn(0f, OPEN_LIVE)
+                c.inLive?.level = (p * 1.4f).coerceIn(0f, 1f)
+                if (p >= 1f) {
+                    AppLog.i("Dissolvenza", "Sovrapposizione finita in ${c.total} ms")
+                    finishCross()
+                } else {
+                    mixHandler.postDelayed(this, 16L)
+                }
+            }
+        }
+        c.step = step
+        mixHandler.post(step)
     }
 
     // ------------------------------------------------------------------ AutoMix (motore di LastWave)
@@ -296,7 +427,7 @@ class AudioEngine(
             settings.directOutput || settings.usbExclusive || settings.bitPerfect || Connect.active != null || player.pauseAtEndOfMediaItems
         )
         if (!settings.autoMix) {
-            if (!coordinator.isBlending) standby?.player?.run { if (mediaItemCount > 0) { stop(); clearMediaItems() } }
+            if (!coordinator.isBlending && cross == null) standby?.player?.run { if (mediaItemCount > 0) { stop(); clearMediaItems() } }
             return false
         }
         val p = player
@@ -589,11 +720,11 @@ class AudioEngine(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                coordinator.endTransition()
+                endMix()
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-                coordinator.endTransition()
+                endMix()
                 standby?.player?.clearMediaItems()
             }
         })
@@ -730,7 +861,7 @@ class AudioEngine(
         val i = at.coerceIn(0, queue.size)
         // in fondo alla coda il passaggio continua (vale per entrambi i deck); altrove si chiude
         val append = i == queue.size
-        if (!append) coordinator.endTransition()
+        if (!append) endMix()
         queue = queue.toMutableList().apply { add(i, t) }
         player.addMediaItem(i, toMediaItem(t))
         if (append && coordinator.isBlending) {
@@ -743,7 +874,7 @@ class AudioEngine(
 
     /** Adotta una coda scelta da un controller esterno (Android Auto): il player la imposta da sé. */
     fun adoptQueue(tracks: List<Track>) {
-        coordinator.endTransition()
+        endMix()
         scanCancel.set(true)
         scanCancel = java.util.concurrent.atomic.AtomicBoolean(false)
         scanQueued.clear()
@@ -799,7 +930,7 @@ class AudioEngine(
     }
 
     private fun startQueue(tracks: List<Track>, startIndex: Int, shuffle: Boolean, positionMs: Long, play: Boolean) {
-        coordinator.endTransition()
+        endMix()
         scanCancel.set(true)            // annulla le analisi della coda precedente
         scanCancel = java.util.concurrent.atomic.AtomicBoolean(false)
         scanQueued.clear()
@@ -825,7 +956,7 @@ class AudioEngine(
      */
     fun replaceTracks(updated: Map<String, Track>, rewritten: Set<String>, restart: Boolean = false) {
         if (queue.isEmpty()) return
-        coordinator.endTransition()
+        endMix()
         val reload = currentTrack?.uri?.let { it in rewritten } == true
         queue = queue.map { updated[it.uri] ?: it }
         for (i in 0 until minOf(queue.size, player.mediaItemCount)) {
@@ -855,7 +986,7 @@ class AudioEngine(
 
     /** Salto a un punto preciso del brano (es. toccando una riga del testo). */
     fun seekTo(positionMs: Long) {
-        coordinator.endTransition()
+        endMix()
         player.seekTo(positionMs)
     }
 
@@ -988,5 +1119,8 @@ class AudioEngine(
     private companion object {
         /** Il brano successivo si carica quasi subito. */
         const val ARM_AFTER_MS = 3_000L
+        /** Livello "quasi aperto": a 1 il filtro di DeckEqStage si considera finito e il comando viene scartato. */
+        const val OPEN_LIVE = 0.999f
+        const val CROSS_TIMEOUT_MS = 8_000L
     }
 }
