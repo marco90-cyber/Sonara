@@ -74,9 +74,7 @@ data class MixView(
     val keyPair: String?,
     /** Solo Sonara: perché il passaggio non è a tempo. */
     val note: String? = null,
-) {
-    fun incomingToOutgoing(incomingMs: Double): Double = cueOutMs + (incomingMs - cueInMs) / tempoRatio
-}
+)
 
 @Immutable
 data class TrackChromeSummary(

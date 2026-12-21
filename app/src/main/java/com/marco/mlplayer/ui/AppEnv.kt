@@ -25,7 +25,6 @@ enum class Tab(val label: String) {
 
 /** Azioni che richiedono l'Activity (selettore cartelle, browser, condivisione). */
 interface Actions {
-    fun pickFolder()
     /** Salva tutto e riavvia l'app (dopo un ripristino). */
     fun restartApp()
     fun pickDownloadFolder()
@@ -55,8 +54,6 @@ class MenuItem(
     val value: String? = null,
     val chevron: Boolean = false,
     val sub: String? = null,
-    val track: Track? = null,
-    val albumKey: String? = null,
     val dimmed: Boolean = false,
     /** Non null = la voce è un interruttore acceso/spento. */
     val toggle: Boolean? = null,
@@ -67,7 +64,6 @@ sealed class Screen
 
 class MenuScreen(
     val title: String,
-    val cache: Boolean = false,
     val build: AppEnv.() -> List<MenuItem>,
 ) : Screen()
 
@@ -158,10 +154,6 @@ class AppEnv(val app: MLPlayerApp) {
     /** Brano su cui lavorano le pagine Copertina e Modifica tag. */
     var editTrack by mutableStateOf<Track?>(null)
 
-    /** Brani e nome della cartella per "Cerca le copertine". */
-
-    /** Finestra con l'avanzamento della scansione (dopo aver scelto una cartella). */
-
     /** Messaggio breve in basso (Snackbar). */
     var message by mutableStateOf<String?>(null)
     /** Brano da aggiungere a una playlist tua (apre la finestra di scelta). */
@@ -195,7 +187,7 @@ class AppEnv(val app: MLPlayerApp) {
     }
 
     /**
-     * Scrive nei file dei [tracks] con [op], poi rilegge la libreria e aggiorna la coda.
+     * Scrive nei file dei [tracks] con [op], poi aggiorna titoli e artisti dei download.
      * Se manca il permesso chiede la cartella e, una volta concesso, ricomincia da capo.
      */
     fun writeFiles(
@@ -227,10 +219,6 @@ class AppEnv(val app: MLPlayerApp) {
             }
             if (ok.isNotEmpty()) {
                 com.marco.mlplayer.yt.YtDownloads.refreshMeta(ok)
-                library.refreshTracks(ok)
-                val byUri = library.tracks.filter { it.uri in ok }.associateBy { it.uri }
-                engine.replaceTracks(byUri, ok.toSet())
-                editTrack = editTrack?.let { byUri[it.uri] ?: it }
             }
             if (!stop) {
                 message = when {
@@ -243,7 +231,6 @@ class AppEnv(val app: MLPlayerApp) {
         }
     }
 
-    val libraryNav = Nav(MenuScreen("Libreria") { musicItems() })
     val settingsNav = Nav(SettingsHomeScreen)
 
     /** Banda dell'analizzatore selezionata (0..30, 17 = 1 kHz) e richiesta di azzeramento picchi. */
@@ -253,7 +240,6 @@ class AppEnv(val app: MLPlayerApp) {
     /** Navigazione della sezione attiva (null se la sezione non ha menu). */
     val currentNav: Nav?
         get() = when (tab) {
-            Tab.Library -> libraryNav
             Tab.Settings -> settingsNav
             else -> null
         }
@@ -296,12 +282,6 @@ class AppEnv(val app: MLPlayerApp) {
             return true
         }
         return false
-    }
-
-    fun startScan(rebuild: Boolean = false) {
-        app.appScope.launch {
-            library.rescan(settings.folders, rebuild)
-        }
     }
 
     /** Suona il brano subito e, appena pronta, accoda la radio di YouTube Music che segue. */
@@ -363,25 +343,10 @@ class AppEnv(val app: MLPlayerApp) {
         openNowPlaying()
     }
 
-    fun shuffleAll() {
-        val all = library.tracks
-        if (all.isEmpty()) return
-        engine.playQueue(all, (all.indices).random(), shuffle = true)
-        openNowPlaying()
-    }
-
-    fun shuffleAlbums() {
-        val albums = library.albums
-        if (albums.isEmpty()) return
-        val queue = albums.shuffled().flatMap { it.tracks }
-        engine.playQueue(queue, 0, shuffle = false)
-        openNowPlaying()
-    }
-
     fun playPause() {
         if (Connect.active != null) { Connect.command("toggle"); return }
         val e = engine
-        if (e.currentTrack == null && library.tracks.isNotEmpty()) shuffleAll() else e.togglePlayPause()
+        e.togglePlayPause()
     }
 
     fun log(msg: String) = AppLog.d("UI", msg)

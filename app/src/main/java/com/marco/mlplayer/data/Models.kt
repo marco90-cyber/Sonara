@@ -39,29 +39,3 @@ data class Track(
         return parts.joinToString(" · ")
     }
 }
-
-data class Album(
-    val key: String,
-    val title: String,
-    val artist: String,
-    val tracks: List<Track>,
-)
-
-data class Artist(
-    val name: String,
-    val albums: List<Album>,
-) {
-    val tracks: List<Track> get() = albums.flatMap { it.tracks }
-}
-
-data class Genre(
-    val name: String,
-    val tracks: List<Track>,
-)
-
-data class ScanStatus(
-    val running: Boolean = false,
-    val done: Int = 0,
-    val total: Int = 0,
-    val message: String = "",
-)

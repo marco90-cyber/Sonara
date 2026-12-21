@@ -225,14 +225,6 @@ class UsbAudioStream(
             System.loadLibrary("decent_usb_audio")
         }
 
-        /**
-         * Perform a USB port reset on the device. Resets the DAC's clock state.
-         * The fd remains valid but all interface claims are released.
-         * @return 0 on success, negative on error
-         */
-        @JvmStatic
-        external fun nativeUsbReset(fd: Int): Int
-
         @JvmStatic
         external fun nativeUsbSpeed(fd: Int): Int
 

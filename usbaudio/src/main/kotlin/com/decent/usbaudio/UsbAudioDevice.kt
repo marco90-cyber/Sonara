@@ -103,32 +103,6 @@ class UsbAudioDevice private constructor(private val context: Context) {
 
 
     /**
-     * Find the first connected USB audio output device.
-     *
-     * Scans all USB devices for one with an AudioStreaming interface
-     * (class=1, subclass=2) that has an isochronous OUT endpoint.
-     *
-     * @return The USB device, or null if none found.
-     */
-    fun findUsbAudioDevice(): UsbDevice? {
-        for (device in usbManager.deviceList.values) {
-            for (i in 0 until device.interfaceCount) {
-                val iface = device.getInterface(i)
-                // USB Audio Class: class=1 (Audio), subclass=2 (AudioStreaming)
-                if (iface.interfaceClass == UsbConstants.USB_CLASS_AUDIO &&
-                    iface.interfaceSubclass == 2) {
-                    Log.i(TAG, "Found USB audio device: ${device.productName} " +
-                            "(vendor=0x${device.vendorId.toString(16)}, " +
-                            "product=0x${device.productId.toString(16)})")
-                    return device
-                }
-            }
-        }
-        Log.d(TAG, "No USB audio device found")
-        return null
-    }
-
-    /**
      * Check if we already have permission to access the device.
      */
     fun hasPermission(device: UsbDevice): Boolean {
@@ -390,30 +364,6 @@ class UsbAudioDevice private constructor(private val context: Context) {
         )
         cachedDeviceInfo = info
         return info
-    }
-
-    /**
-     * Perform a USB device reset via native ioctl, then close and reopen.
-     * This clears any stale clock/endpoint state left by the kernel driver.
-     * After reset, the DAC reinitializes and will accept our SET_CUR.
-     */
-    fun resetAndReopen() {
-        val conn = connection ?: return
-        val fd = conn.fileDescriptor
-
-        Log.i(TAG, "Performing REAL USBDEVFS_RESET on fd=$fd...")
-
-        // Real USB port reset via native ioctl — resets DAC clock state
-        val ret = UsbAudioStream.nativeUsbReset(fd)
-        Log.i(TAG, "USBDEVFS_RESET result: $ret")
-
-        // Reset releases all interface claims. The fd remains valid.
-        // Clear cache so openDevice re-claims, but KEEP the connection
-        // so the same fd is reused (native claims are on this fd).
-        cachedDeviceInfo = null
-        claimedInterface = null
-        // DO NOT close connection — the fd from reset+native claim must be reused
-        // The next openDevice() will see connection != null and skip re-opening
     }
 
     /** All parsed CLOCK_SOURCE (0x0A) entity IDs in AudioControl order. */
@@ -681,9 +631,6 @@ class UsbAudioDevice private constructor(private val context: Context) {
         trace("findAltSetting(bits=$targetBitDepth, rate=$rateHz) -> alt=${pick.first} wireBits=${pick.second}")
         return pick
     }
-
-    /** Rates every playback alt states (UAC1); empty when the descriptors do not say. */
-    fun statedRatesFor(alt: Int): String = parsedAltRates[alt]?.toString() ?: ""
 
     fun findAltSettingForBitDepth(targetBitDepth: Int): Pair<Int, Int> {
         if (parsedAltSettings.isEmpty()) {
@@ -1089,18 +1036,6 @@ class UsbAudioDevice private constructor(private val context: Context) {
         if (ret < 3) return -1
         val rate = readLeInt24(data, 0)
         return if (rate in 8000..1536000) rate else -1
-    }
-
-    /** Text report of what the driver saw and decided, plus raw descriptors. */
-    fun diagnosticReport(): String = buildString {
-        synchronized(trace) { append(trace) }
-        val raw = connection?.rawDescriptors
-        if (raw != null) {
-            append("descriptors(${raw.size} B):\n")
-            raw.toList().chunked(32).forEach { row ->
-                append(row.joinToString("") { "%02x".format(it.toInt() and 0xFF) }).append('\n')
-            }
-        }
     }
 
     fun readClockValid(): Boolean {

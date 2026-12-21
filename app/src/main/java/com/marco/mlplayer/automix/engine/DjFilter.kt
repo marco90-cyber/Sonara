@@ -4,7 +4,6 @@ package com.marco.mlplayer.automix.engine
 import com.marco.mlplayer.automix.analysis.AcousticSignature
 import com.marco.mlplayer.automix.analysis.BAND_COLUMN_MS
 import com.marco.mlplayer.automix.analysis.WindowAnalysis
-import kotlin.math.abs
 
 /**
  * La manopola «filtro» di un deck, come sulle console: al centro è spenta,

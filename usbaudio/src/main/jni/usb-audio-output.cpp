@@ -679,16 +679,6 @@ Java_com_decent_usbaudio_UsbAudioStream_nativeUsbSpeed(
     return ioctl(fd, USBDEVFS_GET_SPEED, 0);
 }
 
-JNIEXPORT jint JNICALL
-Java_com_decent_usbaudio_UsbAudioStream_nativeUsbReset(
-        JNIEnv *, jclass, jint fd) {
-    LOGI("USBDEVFS_RESET fd=%d", fd);
-    int ret = ioctl(fd, USBDEVFS_RESET, 0);
-    if (ret < 0) { LOGE("RESET FAILED errno=%d", errno); return ret; }
-    LOGI("RESET OK (descriptor-directed claiming handled in UsbAudioDevice.openDevice)");
-    return 0;
-}
-
 } // extern "C" — pause for non-JNI functions used by native-audio-engine
 
 // ── Integer padding (lossless, zero float) ──────────────────────────

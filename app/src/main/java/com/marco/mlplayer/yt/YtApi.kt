@@ -177,22 +177,6 @@ object YtApi {
 
     // ------------------------------------------------------------------ esplora
 
-    data class Chip(val title: String, val params: String)
-
-    /** Home con i filtri in alto («Relax», «Energia pura»…): i filtri e gli scaffali della pagina [params] (null = home normale). */
-    fun homeFeed(params: String? = null): Pair<List<Chip>, List<Shelf>> {
-        val json = browse("FEmusic_home", params = params)
-        val chips = ArrayList<Chip>()
-        for (c in collect(json, "chipCloudChipRenderer")) {
-            val title = runsText(c.optJSONObject("text"))
-            val p = c.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")?.optString("params").orEmpty()
-            if (title.isNotBlank() && p.isNotBlank() && !isPodcast(title)) chips.add(Chip(title, p))
-        }
-        val shelves = collect(json, "musicCarouselShelfRenderer").mapNotNull { parseShelf(it) }.distinctBy { it.title }
-        AppLog.i(TAG, "Home ${params ?: "base"}: ${chips.size} filtri, ${shelves.size} scaffali")
-        return chips.distinctBy { it.title } to shelves.limited()
-    }
-
     /** Generi e atmosfere. Le voci hanno id «cat:<browseId>|<params>» e si aprono con [category]. */
     fun moodsAndGenres(): List<Yt.Entry> {
         val json = browse("FEmusic_moods_and_genres")

@@ -125,7 +125,6 @@ class Settings(context: Context) {
 
     /** Curva dell'equalizzatore fissata in alto: scorrendo diventa una striscia compatta. */
     var curvePinned by BoolPref(sp, "curve_pinned", true)
-    var coverInMenu by BoolPref(sp, "cover_in_menu", true)
     var keepScreenOn by BoolPref(sp, "keep_screen_on", false)
 
     /** Sensibilità dell'analizzatore (offset di visualizzazione in dB, -24..+24) */
@@ -166,20 +165,10 @@ class Settings(context: Context) {
     /** 0 = leggera, 1 = media, 2 = forte */
     var hapticStrength by IntPref(sp, "haptic_strength", 1)
 
-    // Libreria
-    var scanOnStart by BoolPref(sp, "scan_on_start", true)
     private var foldersRaw by StringPref(sp, "folders", "")
 
     val folders: List<String>
         get() = foldersRaw.split('\n').filter { it.isNotBlank() }
-
-    fun addFolder(uri: String) {
-        if (uri !in folders) foldersRaw = (folders + uri).joinToString("\n")
-    }
-
-    fun removeFolder(uri: String) {
-        foldersRaw = folders.filter { it != uri }.joinToString("\n")
-    }
 
     // Streaming
     /** Qualità dell'audio in streaming con il Wi-Fi: 0 = massima, 1 = alta (fino a 160 kbps), 2 = risparmio. */

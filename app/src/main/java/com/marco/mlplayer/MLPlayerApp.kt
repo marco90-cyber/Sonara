@@ -10,7 +10,6 @@ import com.marco.mlplayer.util.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 class MLPlayerApp : Application() {
 
@@ -79,12 +78,5 @@ class MLPlayerApp : Application() {
         engine = AudioEngine(this, settings, library)
         engine.connectService()
         com.marco.mlplayer.connect.Connect.init(this)
-
-        appScope.launch {
-            library.load()
-            if ((settings.scanOnStart || library.needsCoverFix) && settings.folders.isNotEmpty()) {
-                library.rescan(settings.folders, rebuild = false)
-            }
-        }
     }
 }

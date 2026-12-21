@@ -14,10 +14,8 @@ import android.webkit.WebViewClient
 import androidx.annotation.MainThread
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -30,7 +28,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -127,17 +124,6 @@ object BotGuardTokenGenerator {
         Log.d(TAG, "BotGuard Token Generator initialized")
     }
 
-    suspend fun preWarm(sessionId: String = "sonara_session") {
-        val ctx = appContext ?: return
-        if (permanentlyBroken || sessionId.isBlank() || !hasUsableWebView()) return
-        if (System.currentTimeMillis() < bootstrapCooldownUntilMs) return
-        runCatching {
-            withTimeoutOrNull(COLD_START_TIMEOUT_MS) {
-                ensureEngineReady(ctx, sessionId)
-            }
-        }
-    }
-
     suspend fun mintToken(
         videoId: String,
         sessionId: String = "sonara_session",
@@ -172,10 +158,6 @@ object BotGuardTokenGenerator {
             Log.w(TAG, "PO Token minting failed for $videoId: ${e.message}")
             null
         }
-    }
-
-    private suspend fun ensureEngineReady(ctx: Context, sessionId: String) {
-        getOrCreateEngine(ctx, sessionId, forceNewEngine = false)
     }
 
     private suspend fun mintTokenInternal(
@@ -261,26 +243,6 @@ object BotGuardTokenGenerator {
                         "(playback continues via fallback resolvers)",
                 )
             }
-        }
-    }
-
-    /**
-     * Drops the headless WebView engine (tens of MB of in-process Chromium)
-     * when Android reports memory pressure while LastWave sits in the
-     * background. The next mint rebuilds it on demand, exactly like after
-     * expiry. Never touches an engine another call is using: waits for the
-     * mutex.
-     */
-    suspend fun releaseForMemoryPressure() {
-        mutex.withLock {
-            val current = engine ?: return
-            withContext(Dispatchers.Main) { current.close() }
-            engine = null
-            engineSessionId = null
-            cachedSessionToken = null
-            engineReady = false
-            playerTokenCache.evictAll()
-            Log.i(TAG, "BotGuard engine released for memory pressure")
         }
     }
 

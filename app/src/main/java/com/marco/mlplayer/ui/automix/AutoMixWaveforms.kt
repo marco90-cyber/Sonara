@@ -3,7 +3,6 @@
 package com.marco.mlplayer.ui.automix
 
 import android.os.Process
-import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.media3.common.PlaybackException
 import com.marco.mlplayer.audio.AudioEngine
-import com.marco.mlplayer.automix.analysis.BAND_COLUMN_MS
 import com.marco.mlplayer.automix.analysis.TrackAnalyzer
 import com.marco.mlplayer.automix.api.MixDeckView
 import com.marco.mlplayer.automix.api.MixView

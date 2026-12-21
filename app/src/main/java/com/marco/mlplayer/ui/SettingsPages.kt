@@ -219,7 +219,6 @@ fun AppearancePage(env: AppEnv, onBack: (() -> Unit)?) {
             MLSwitchRow("Altro sul brano", "Album e anno", s.infoMore) { s.infoMore = it }
         }
         MLGroup("Altro") {
-            MLSwitchRow("Copertine negli elenchi", null, s.coverInMenu) { s.coverInMenu = it }
             MLSwitchRow("Schermo sempre acceso", "Mentre l'app è aperta", s.keepScreenOn) { s.keepScreenOn = it }
             MLNavRow("Benvenuto e guida", "Notifiche, cartella, correzione brani, paese e significato dei simboli", icon = Icons.Filled.Info) {
                 env.feedback.tapScreen(); env.showWelcome = true

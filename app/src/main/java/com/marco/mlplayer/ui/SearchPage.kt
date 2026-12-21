@@ -499,13 +499,7 @@ fun YtRow(env: AppEnv, item: Yt.Item, onRemove: (() -> Unit)? = null, onClick: (
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(cs.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.MusicNote, null, tint = cs.onPrimaryContainer)
-            AsyncImage(item.cover, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        }
+        SongThumb(item)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -560,5 +554,18 @@ fun YtRow(env: AppEnv, item: Yt.Item, onRemove: (() -> Unit)? = null, onClick: (
                 )
             }
         }
+    }
+}
+
+/** Miniatura quadrata di un brano nelle righe dei risultati. */
+@Composable
+internal fun SongThumb(item: Yt.Item) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(cs.primaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Filled.MusicNote, null, tint = cs.onPrimaryContainer)
+        AsyncImage(item.cover, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
 }

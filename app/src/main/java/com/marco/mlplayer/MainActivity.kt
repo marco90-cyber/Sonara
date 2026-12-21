@@ -26,16 +26,6 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity(), Actions {
 
-    private val folderPicker =
-        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-            if (uri == null) return@registerForActivityResult
-            takeAccess(uri)
-            val app = application as MLPlayerApp
-            app.settings.addFolder(uri.toString())
-            AppLog.i("Libreria", "Cartella aggiunta: $uri")
-            app.env.startScan(false)
-        }
-
     private var selectiveImport = false
 
     private val dataPicker =
@@ -218,14 +208,6 @@ class MainActivity : ComponentActivity(), Actions {
                 android.os.Process.killProcess(android.os.Process.myPid())
             }
         }.start()
-    }
-
-    override fun pickFolder() {
-        try {
-            folderPicker.launch(null)
-        } catch (e: Exception) {
-            AppLog.e("Libreria", "Selettore cartelle non disponibile", e)
-        }
     }
 
     override fun requestWriteAccess(tree: String) {

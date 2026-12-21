@@ -721,8 +721,8 @@ class AudioEngine(
         AppLog.i("Audio", "Aggiunto alla coda (#$i): ${t.title}")
     }
 
-    /** Adotta una coda scelta da un controller esterno (Android Auto): il player la imposta da sé. */
-    fun adoptQueue(tracks: List<Track>) {
+    /** Ferma transizioni e analisi della coda precedente e azzera le informazioni sul flusso. */
+    private fun resetQueue(tracks: List<Track>) {
         coordinator.endTransition()
         scanCancel.set(true)
         scanCancel = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -733,6 +733,11 @@ class AudioEngine(
         runtimeBitrate = 0
         runtimeCodec = ""
         consecutiveErrors = 0
+    }
+
+    /** Adotta una coda scelta da un controller esterno (Android Auto): il player la imposta da sé. */
+    fun adoptQueue(tracks: List<Track>) {
+        resetQueue(tracks)
     }
 
     /** Prepara in anticipo il link del brano che verrà dopo, così il passaggio non ha attese. */
@@ -779,16 +784,7 @@ class AudioEngine(
     }
 
     private fun startQueue(tracks: List<Track>, startIndex: Int, shuffle: Boolean, positionMs: Long, play: Boolean) {
-        coordinator.endTransition()
-        scanCancel.set(true)            // annulla le analisi della coda precedente
-        scanCancel = java.util.concurrent.atomic.AtomicBoolean(false)
-        scanQueued.clear()
-        queue = tracks
-        runtimeSampleRate = 0
-        runtimePcmBits = 0
-        runtimeBitrate = 0
-        runtimeCodec = ""
-        consecutiveErrors = 0
+        resetQueue(tracks)
         val start = startIndex.coerceIn(0, tracks.lastIndex)
         player.shuffleModeEnabled = shuffle
         player.setMediaItems(tracks.map { toMediaItem(it) }, start, positionMs.coerceAtLeast(0L))

@@ -41,52 +41,6 @@ object CoverSearch {
         out
     }
 
-    /** Copertine per un singolo brano: l'uscita che contiene la canzone (iTunes e Deezer). */
-    suspend fun searchSong(artist: String, title: String): List<CoverResult> = coroutineScope {
-        val a = artist.trim()
-        val t = title.trim()
-        if (t.isEmpty()) return@coroutineScope emptyList()
-        val parts = listOf(
-            async(Dispatchers.IO) { withTimeoutOrNull(12_000) { runCatching { itunesSong("$a $t") }.getOrNull() } },
-            async(Dispatchers.IO) { withTimeoutOrNull(12_000) { runCatching { deezerSong(a, t) }.getOrNull() } },
-        ).awaitAll().map { it.orEmpty() }
-        val out = ArrayList<CoverResult>()
-        val max = parts.maxOfOrNull { it.size } ?: 0
-        for (i in 0 until max) for (p in parts) p.getOrNull(i)?.let { r -> if (out.none { it.full == r.full }) out += r }
-        out
-    }
-
-    private fun itunesSong(q: String): List<CoverResult> {
-        val body = Http.get(Http.url("https://itunes.apple.com/search", "term" to q, "entity" to "song", "limit" to "15")) ?: return emptyList()
-        val arr = JSONObject(body).optJSONArray("results") ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.getJSONObject(i)
-            val art = o.optString("artworkUrl100").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            CoverResult(
-                thumb = art.replace("100x100bb", "300x300bb"),
-                full = art.replace("100x100bb", "1200x1200bb"),
-                title = o.optString("trackName"), artist = o.optString("artistName"),
-                source = "iTunes", size = "1200 px", album = o.optString("collectionName"),
-            )
-        }
-    }
-
-    private fun deezerSong(artist: String, title: String): List<CoverResult> {
-        val q = if (artist.isNotBlank()) "artist:\"$artist\" track:\"$title\"" else title
-        val body = Http.get(Http.url("https://api.deezer.com/search", "q" to q, "limit" to "15")) ?: return emptyList()
-        val arr = JSONObject(body).optJSONArray("data") ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.getJSONObject(i)
-            val al = o.optJSONObject("album") ?: return@mapNotNull null
-            val xl = al.optString("cover_xl").takeIf { it.isNotBlank() && it != "null" } ?: return@mapNotNull null
-            CoverResult(
-                thumb = al.optString("cover_medium").ifBlank { xl }, full = xl,
-                title = o.optString("title"), artist = o.optJSONObject("artist")?.optString("name").orEmpty(),
-                source = "Deezer", size = "1000 px", album = al.optString("title"),
-            )
-        }
-    }
-
     private fun itunes(q: String): List<CoverResult> {
         val body = Http.get(Http.url("https://itunes.apple.com/search", "term" to q, "entity" to "album", "limit" to "15")) ?: return emptyList()
         val arr = JSONObject(body).optJSONArray("results") ?: return emptyList()

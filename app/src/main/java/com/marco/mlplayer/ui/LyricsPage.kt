@@ -1,7 +1,5 @@
 package com.marco.mlplayer.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,21 +35,15 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.outlined.LightMode as LightModeOutlined
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -85,12 +76,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -101,7 +89,6 @@ import com.marco.mlplayer.lyrics.LLine
 import com.marco.mlplayer.lyrics.LyricsProvider
 import com.marco.mlplayer.lyrics.LyricsStore
 import com.marco.mlplayer.lyrics.SourceState
-import com.marco.mlplayer.util.mmss
 import android.widget.Toast
 import com.marco.mltheme.MLGroup
 import com.marco.mltheme.MLNavRow
@@ -449,47 +436,6 @@ private fun PlainLyrics(env: AppEnv, lines: List<LLine>) {
             }
         }
         Spacer(Modifier.height(80.dp))
-    }
-}
-
-/** Avanzamento e comandi in basso nella pagina Testo. */
-@Composable
-private fun LyricsTransport(env: AppEnv) {
-    val e = env.engine
-    val cs = MaterialTheme.colorScheme
-    var pos by remember { mutableLongStateOf(0L) }
-    var dur by remember { mutableLongStateOf(0L) }
-    var drag by remember { mutableStateOf(-1f) }
-    LaunchedEffect(e.currentTrack?.id, e.isPlaying) {
-        while (true) {
-            pos = e.player.currentPosition
-            dur = e.player.duration.coerceAtLeast(0)
-            delay(300)
-        }
-    }
-    Column(
-        Modifier.fillMaxWidth().background(cs.surfaceContainer).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 6.dp)
-    ) {
-        Slider(
-            value = if (drag >= 0) drag else if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f,
-            onValueChange = { drag = it },
-            onValueChangeFinished = { if (drag >= 0) e.seekToFraction(drag); drag = -1f },
-            modifier = Modifier.height(28.dp)
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(mmss(pos), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.width(48.dp))
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { env.feedback.tapScreen(); e.previous() }) { Icon(Icons.Filled.SkipPrevious, "Brano precedente") }
-            FilledIconButton(onClick = { env.feedback.tapScreen(); env.playPause() }, modifier = Modifier.size(52.dp)) {
-                Icon(if (e.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (e.isPlaying) "Pausa" else "Riproduci")
-            }
-            IconButton(onClick = { env.feedback.tapScreen(); e.next() }) { Icon(Icons.Filled.SkipNext, "Brano successivo") }
-            Spacer(Modifier.weight(1f))
-            Text(
-                if (dur > 0) "−" + mmss(dur - pos) else "--:--", style = MaterialTheme.typography.labelMedium,
-                color = cs.onSurfaceVariant, modifier = Modifier.width(48.dp)
-            )
-        }
     }
 }
 
