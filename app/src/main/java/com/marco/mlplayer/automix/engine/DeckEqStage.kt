@@ -12,26 +12,14 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** One EQ band's level over media time: [from] until [atUs], then linear to [to] over [rampUs]. 1 = open. */
-open class EqAutomation(val atUs: Long, val from: Float, val to: Float, val rampUs: Long) {
-    open fun levelAt(timeUs: Long): Float = when {
+class EqAutomation(val atUs: Long, val from: Float, val to: Float, val rampUs: Long) {
+    fun levelAt(timeUs: Long): Float = when {
         timeUs <= atUs -> from
         timeUs >= atUs + rampUs -> to
         else -> from + (to - from) * ((timeUs - atUs).toFloat() / rampUs.coerceAtLeast(1L))
     }
 
-    open val settlesOpen: Boolean get() = to >= 1f
-}
-
-/**
- * Livello deciso dal thread principale (cambio brano a mano): non dipende dal tempo del brano, quindi
- * non si perde se il sink ha già elaborato audio in anticipo. 1 = aperto; a 1 il filtro si spegne da solo.
- */
-class LiveAutomation(initial: Float) : EqAutomation(0L, 1f, 1f, 1L) {
-    @Volatile var level: Float = initial
-
-    override fun levelAt(timeUs: Long): Float = level
-
-    override val settlesOpen: Boolean get() = level >= 1f
+    val settlesOpen: Boolean get() = to >= 1f
 }
 
 /**
