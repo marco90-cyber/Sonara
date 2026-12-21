@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -79,15 +80,18 @@ fun AppUpdateHost() {
 private fun AppUpdateDialog(s: AppUpdate.State) {
     val ctx = LocalContext.current
     val downloading = s is AppUpdate.State.Downloading
+    // aggiornamento importante: niente chiusura (indietro, tocco fuori, Chiudi)
+    val forced = AppUpdate.blocking
+    val closable = !downloading && !forced
     AlertDialog(
         onDismissRequest = { AppUpdate.hide() },
-        properties = DialogProperties(dismissOnBackPress = !downloading, dismissOnClickOutside = !downloading),
+        properties = DialogProperties(dismissOnBackPress = closable, dismissOnClickOutside = closable),
         title = {
             Text(
                 when (s) {
                     AppUpdate.State.Idle, AppUpdate.State.Checking -> "Controllo aggiornamenti…"
                     is AppUpdate.State.UpToDate -> "Nessun aggiornamento"
-                    is AppUpdate.State.Available -> "Nuova versione disponibile"
+                    is AppUpdate.State.Available -> if (forced) "Aggiornamento importante" else "Nuova versione disponibile"
                     is AppUpdate.State.Downloading -> "Download in corso…"
                     is AppUpdate.State.Paused -> "Download in pausa"
                     is AppUpdate.State.Ready -> "Pronto da installare"
@@ -153,7 +157,15 @@ private fun AppUpdateDialog(s: AppUpdate.State) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (s) {
                     is AppUpdate.State.Available ->
-                        Button(onClick = { AppUpdate.download(ctx) }) { Text("Scarica") }
+                        if (forced) {
+                            Button(onClick = { AppUpdate.download(ctx) }) { Text("Aggiorna ora") }
+                        } else {
+                            Column(horizontalAlignment = Alignment.End) {
+                                Button(onClick = { AppUpdate.download(ctx) }) { Text("Aggiorna ora") }
+                                TextButton(onClick = { AppUpdate.hide() }) { Text("Più tardi") }
+                                TextButton(onClick = { AppUpdate.skip(ctx) }) { Text("Salta questa versione") }
+                            }
+                        }
                     is AppUpdate.State.Downloading -> {
                         TextButton(onClick = { AppUpdate.cancel(ctx) }) { Text("Annulla") }
                         FilledTonalButton(onClick = { AppUpdate.pause() }) { Text("Pausa") }
@@ -177,7 +189,7 @@ private fun AppUpdateDialog(s: AppUpdate.State) {
             }
         },
         dismissButton = {
-            if (s is AppUpdate.State.Available || s is AppUpdate.State.Paused || s is AppUpdate.State.Ready || s is AppUpdate.State.Failed) {
+            if (!forced && (s is AppUpdate.State.Paused || s is AppUpdate.State.Ready || s is AppUpdate.State.Failed)) {
                 TextButton(onClick = { AppUpdate.hide() }) { Text("Chiudi") }
             }
         },
@@ -200,6 +212,18 @@ private fun Bar(done: Long, total: Long) {
 private fun ReleaseInfo(r: AppUpdate.Release) {
     val ctx = LocalContext.current
     Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+        if (r.forced) {
+            Text(
+                "Per continuare a usare Sonara devi aggiornare.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+            if (r.message.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(r.message.take(500), style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         Text("${r.name} (installata: ${AppUpdate.installedName(ctx)})", style = MaterialTheme.typography.bodyMedium)
         if (r.size > 0) {
             Spacer(Modifier.height(4.dp))
@@ -207,6 +231,8 @@ private fun ReleaseInfo(r: AppUpdate.Release) {
         }
         if (r.notes.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
+            Text("Novità", style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(2.dp))
             Text(r.notes.take(1500), style = MaterialTheme.typography.bodySmall)
         }
     }

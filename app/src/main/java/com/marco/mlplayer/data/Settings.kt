@@ -243,7 +243,6 @@ class Settings(context: Context) {
     var meterRef by IntPref(sp, "meter_ref", -12)
 
     /** Controlla se c'è una versione nuova ogni volta che si apre l'app. */
-    var updateCheckOnStart by BoolPref(sp, "update_check_on_start", true)
 
     // Info extra nel lettore, sotto il chip della qualità (tutte spente di default)
     var infoQuality by BoolPref(sp, "info_quality", false)
