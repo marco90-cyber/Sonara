@@ -3,6 +3,7 @@
 package com.marco.mlplayer.ui
 
 import android.os.Build
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -63,14 +64,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.marco.mlplayer.lyrics.LLine
 import com.marco.mlplayer.lyrics.LWord
 import com.marco.mlplayer.util.mmss
-import kotlinx.coroutines.delay
+import java.text.BreakIterator
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 /*
  * Testo e lettore nello stile di LastWave (GPL-3.0, github.com/Clash-Projects/LastWave-native):
@@ -103,8 +107,8 @@ internal val LYRIC_STYLES = listOf("Classico", "Flow", "Halo", "Letter Motion")
 
 /** Flow: la riga intera si riempie in modo continuo, senza salti tra le parole. */
 @Composable
-private fun FlowWords(line: LLine, now: Long, base: TextStyle, gap: androidx.compose.ui.unit.Dp, mod: Modifier) {
-    val grow = remember { androidx.compose.animation.core.Animatable(0f) }
+private fun FlowWords(line: LLine, now: Long, base: TextStyle, gap: Dp, mod: Modifier) {
+    val grow = remember { Animatable(0f) }
     LaunchedEffect(Unit) { grow.animateTo(1f, tween(450)) }
     FlowRow(mod.graphicsLayer { transformOrigin = TransformOrigin(0f, 0.5f); scaleX = 0.97f + 0.03f * grow.value; scaleY = scaleX }) {
         for (w in line.words) {
@@ -127,7 +131,7 @@ private fun FlowWords(line: LLine, now: Long, base: TextStyle, gap: androidx.com
 
 /** Halo: la parola cantata si accende con un alone e si ingrandisce appena. */
 @Composable
-private fun HaloWords(line: LLine, now: Long, base: TextStyle, gap: androidx.compose.ui.unit.Dp, mod: Modifier) {
+private fun HaloWords(line: LLine, now: Long, base: TextStyle, gap: Dp, mod: Modifier) {
     FlowRow(mod) {
         for (w in line.words) {
             val lift = wordLift(w, now)
@@ -146,7 +150,7 @@ private fun HaloWords(line: LLine, now: Long, base: TextStyle, gap: androidx.com
 
 /** Letter Motion: le lettere si alzano una dopo l'altra mentre la parola viene cantata. */
 @Composable
-private fun LetterWords(line: LLine, now: Long, base: TextStyle, gap: androidx.compose.ui.unit.Dp, liftPx: Float, mod: Modifier) {
+private fun LetterWords(line: LLine, now: Long, base: TextStyle, gap: Dp, liftPx: Float, mod: Modifier) {
     FlowRow(mod) {
         for (w in line.words) {
             val txt = w.text.trimEnd()
@@ -170,12 +174,12 @@ private fun LetterWords(line: LLine, now: Long, base: TextStyle, gap: androidx.c
 }
 
 private fun graphemes(s: String): List<String> {
-    val it = java.text.BreakIterator.getCharacterInstance()
+    val it = BreakIterator.getCharacterInstance()
     it.setText(s)
     val out = ArrayList<String>()
     var from = it.first()
     var to = it.next()
-    while (to != java.text.BreakIterator.DONE) {
+    while (to != BreakIterator.DONE) {
         out.add(s.substring(from, to))
         from = to
         to = it.next()
@@ -342,7 +346,7 @@ internal fun LyricsTransportBar(env: AppEnv) {
             Text(
                 if (dur > 0) "−" + mmss((dur - shownPos).coerceAtLeast(0)) else "--:--",
                 style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.width(56.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                textAlign = TextAlign.End,
             )
         }
     }

@@ -24,27 +24,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.ui.text.withStyle
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
@@ -52,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,13 +63,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.marco.mlplayer.connect.Connect
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.mmss
 import com.marco.mlplayer.yt.ImportRunner
@@ -78,6 +82,8 @@ import com.marco.mlplayer.yt.PlaylistImport
 import com.marco.mlplayer.yt.Yt
 import com.marco.mlplayer.yt.YtApi
 import com.marco.mlplayer.yt.YtDownloads
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -101,7 +107,7 @@ object YtUi {
     val details = mutableStateMapOf<String, YtApi.Detail>()
     val errors = mutableStateMapOf<String, String>()
     /** Playlist in corso di importazione (per non avviarla due volte). */
-    val importing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    val importing: MutableSet<String> = ConcurrentHashMap.newKeySet<String>()
     val open: Yt.Entry? get() = trail.lastOrNull()
 
     fun back() { if (trail.isNotEmpty()) trail.removeAt(trail.lastIndex) }
@@ -167,7 +173,7 @@ private fun openImported(env: AppEnv, e: Yt.Entry, ref: PlaylistImport.Ref, trai
             YtUi.details.remove(e.browseId)
             YtUi.errors[e.browseId] = when (ex) {
                 is ImportRunner.NoTracks -> ex.message.orEmpty()
-                is java.util.concurrent.CancellationException -> "Importazione interrotta."
+                is CancellationException -> "Importazione interrotta."
                 else -> "Non riesco a leggere questa playlist: dev'essere pubblica e il link giusto (dettagli nel log)."
             }
         } finally {
@@ -281,14 +287,14 @@ fun SearchPage(env: AppEnv, idle: @Composable (open: (Yt.Entry) -> Unit, search:
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         if (YtUi.open == null) Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 20.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                androidx.compose.ui.text.buildAnnotatedString {
+                buildAnnotatedString {
                     append("Son")
-                    withStyle(androidx.compose.ui.text.SpanStyle(color = cs.primary)) { append("ara") }
+                    withStyle(SpanStyle(color = cs.primary)) { append("ara") }
                 },
-                style = MaterialTheme.typography.headlineMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
-            val linked = com.marco.mlplayer.connect.Connect.active != null
+            val linked = Connect.active != null
             Box(
                 Modifier.size(44.dp).clip(CircleShape).background(if (linked) cs.primary else cs.surfaceContainerHigh)
                     .clickable { env.feedback.tapScreen(); env.overlay = Overlay.Devices },
@@ -419,7 +425,7 @@ fun SearchPage(env: AppEnv, idle: @Composable (open: (Yt.Entry) -> Unit, search:
 
 /** Riga di un suggerimento: tocca per cercarlo, la freccia lo copia nel campo per completarlo a mano. */
 @Composable
-private fun SuggestionRow(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onPick: () -> Unit, onSearch: () -> Unit) {
+private fun SuggestionRow(text: String, icon: ImageVector, onPick: () -> Unit, onSearch: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onSearch).padding(start = 8.dp),

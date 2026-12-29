@@ -1,14 +1,18 @@
 package com.marco.mlplayer.yt
 
 import android.content.Context
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.AsyncFileWriter
+import com.marco.mlplayer.util.objects
+import com.marco.mlplayer.util.stringMap
+import com.marco.mlplayer.util.strings
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 /** Una playlist creata dall'utente in Sonara. */
 data class MyPlaylist(val id: String, val name: String, val items: List<Yt.Item>)
@@ -55,20 +59,40 @@ class YtStore(context: Context) {
 
     init {
         runCatching {
-            if (file.exists()) {
-                val o = JSONObject(file.readText())
-                favorites = items(o.optJSONArray("favorites"))
-                history = items(o.optJSONArray("history"))
-                saved = entries(o.optJSONArray("saved"))
-                plays = playsOf(o.optJSONArray("plays"))
-                dislikes = items(o.optJSONArray("dislikes"))
-                myPlaylists = playlistsOf(o.optJSONArray("playlists"))
-                skips = o.optJSONObject("skips")?.let { j -> j.keys().asSequence().associateWith { j.optInt(it) }.filterValues { it > 0 } } ?: emptyMap()
-                trackGenres = strMap(o.optJSONObject("trackGenres"))
-                artistGenres = strMap(o.optJSONObject("artistGenres"))
-                searches = o.optJSONArray("searches")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
-            }
+            if (file.exists()) readAll(JSONObject(file.readText()))
         }.onFailure { AppLog.e("YouTube", "Lettura preferiti non riuscita", it) }
+    }
+
+    /** Riempie tutto dai dati salvati in [o]. */
+    private fun readAll(o: JSONObject) {
+        favorites = items(o.optJSONArray("favorites"))
+        history = items(o.optJSONArray("history")).take(MAX_HISTORY)
+        searches = o.optJSONArray("searches").strings()
+        saved = entries(o.optJSONArray("saved"))
+        dislikes = items(o.optJSONArray("dislikes"))
+        plays = playsOf(o.optJSONArray("plays"))
+        myPlaylists = playlistsOf(o.optJSONArray("playlists"))
+        skips = skipsOf(o.optJSONObject("skips"))
+        trackGenres = o.optJSONObject("trackGenres").stringMap()
+        artistGenres = o.optJSONObject("artistGenres").stringMap()
+    }
+
+    private val favoriteIds by derivedStateOf { favorites.mapTo(HashSet()) { it.videoId } }
+    private val dislikedIds by derivedStateOf { dislikes.mapTo(HashSet()) { it.videoId } }
+
+    private class CachedProfile(
+        val plays: Any, val history: Any, val favorites: Any, val skips: Any, val dislikes: Any, val profile: YtTaste.Profile,
+    )
+
+    @Volatile private var cachedProfile: CachedProfile? = null
+
+    /** I gusti di adesso (vedi [YtTaste.profile]): si ricalcolano solo se da allora è cambiato qualcosa. */
+    fun tasteProfile(): YtTaste.Profile {
+        val p = plays; val h = history; val f = favorites; val s = skips; val d = dislikes
+        cachedProfile?.let { c ->
+            if (c.plays === p && c.history === h && c.favorites === f && c.skips === s && c.dislikes === d) return c.profile
+        }
+        return YtTaste.profile(p, h, f, s, d).also { cachedProfile = CachedProfile(p, h, f, s, d, it) }
     }
 
     fun isSaved(browseId: String) = saved.any { it.browseId == browseId }
@@ -88,16 +112,8 @@ class YtStore(context: Context) {
         save()
     }
 
-    /** Crea una playlist vuota e la restituisce. */
-    fun createPlaylist(name: String): MyPlaylist {
-        val p = MyPlaylist("p" + System.currentTimeMillis().toString(36) + (0..999).random(), name.trim().ifEmpty { "Nuova playlist" }, emptyList())
-        myPlaylists = listOf(p) + myPlaylists
-        save()
-        return p
-    }
-
-    /** Crea una playlist già piena (per esempio dalla coda), senza doppioni. */
-    fun createPlaylistWith(name: String, items: List<Yt.Item>): MyPlaylist {
+    /** Crea una playlist, vuota o già piena (per esempio dalla coda, senza doppioni), e la restituisce. */
+    fun createPlaylist(name: String, items: List<Yt.Item> = emptyList()): MyPlaylist {
         val p = MyPlaylist(
             "p" + System.currentTimeMillis().toString(36) + (0..999).random(),
             name.trim().ifEmpty { "Nuova playlist" },
@@ -134,7 +150,7 @@ class YtStore(context: Context) {
         save()
     }
 
-    fun isFavorite(videoId: String) = favorites.any { it.videoId == videoId }
+    fun isFavorite(videoId: String) = videoId in favoriteIds
 
     fun toggleFavorite(item: Yt.Item): Boolean {
         val now = !isFavorite(item.videoId)
@@ -146,7 +162,7 @@ class YtStore(context: Context) {
         return now
     }
 
-    fun isDisliked(videoId: String) = dislikes.any { it.videoId == videoId }
+    fun isDisliked(videoId: String) = videoId in dislikedIds
 
     /** «Non mi piace»: lo toglie dai preferiti e dai suggerimenti; toccando di nuovo si annulla. */
     fun toggleDislike(item: Yt.Item): Boolean {
@@ -161,7 +177,7 @@ class YtStore(context: Context) {
 
     /** Un brano ascoltato: in cima alla cronologia, senza doppioni, al massimo 300. */
     fun addHistory(item: Yt.Item) {
-        history = (listOf(item) + history.filter { it.videoId != item.videoId }).take(300)
+        history = (listOf(item) + history.filter { it.videoId != item.videoId }).take(MAX_HISTORY)
         save()
     }
 
@@ -171,7 +187,7 @@ class YtStore(context: Context) {
         val old = plays[item.videoId]
         val next = YtPlay(item, (old?.count ?: 0) + 1, old?.firstAt ?: now, now)
         var m = plays + (item.videoId to next)
-        if (m.size > 2000) m = m.values.sortedByDescending { it.lastAt }.take(2000).associateBy { it.item.videoId }
+        if (m.size > MAX_TRACKS) m = m.values.sortedByDescending { it.lastAt }.take(MAX_TRACKS).associateBy { it.item.videoId }
         plays = m
         noteGenre(item.videoId)
         save()
@@ -191,7 +207,7 @@ class YtStore(context: Context) {
         val g = YtGenres.originOf(videoId) ?: return
         if (trackGenres[videoId] == g) return
         var m = trackGenres + (videoId to g)
-        if (m.size > 2000) m = m.entries.drop(m.size - 2000).associate { it.key to it.value }
+        if (m.size > MAX_TRACKS) m = m.entries.drop(m.size - MAX_TRACKS).associate { it.key to it.value }
         trackGenres = m
     }
 
@@ -226,59 +242,50 @@ class YtStore(context: Context) {
         save()
     }
 
-    private fun items(a: JSONArray?): List<Yt.Item> =
-        if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let { o -> Yt.Item.fromJson(o) } }
+    private fun items(a: JSONArray?): List<Yt.Item> = a.objects().mapNotNull { Yt.Item.fromJson(it) }
+
+    private fun entries(a: JSONArray?): List<Yt.Entry> = a.objects().mapNotNull { Yt.Entry.fromJson(it) }
 
     private fun playsOf(a: JSONArray?): Map<String, YtPlay> {
-        if (a == null) return emptyMap()
         val m = LinkedHashMap<String, YtPlay>()
-        for (i in 0 until a.length()) {
-            val o = a.optJSONObject(i) ?: continue
+        for (o in a.objects()) {
             val item = Yt.Item.fromJson(o) ?: continue
             m[item.videoId] = YtPlay(item, o.optInt("n", 1).coerceAtLeast(1), o.optLong("first"), o.optLong("last"))
         }
         return m
     }
 
-    private fun strMap(o: JSONObject?): Map<String, String> =
-        o?.let { j -> j.keys().asSequence().associateWith { j.optString(it) } } ?: emptyMap()
+    private fun skipsOf(o: JSONObject?): Map<String, Int> =
+        if (o == null) emptyMap() else o.keys().asSequence().associateWith { o.optInt(it) }.filterValues { it > 0 }
 
-    private fun playlistsOf(a: JSONArray?): List<MyPlaylist> {
-        if (a == null) return emptyList()
-        return (0 until a.length()).mapNotNull { i ->
-            val o = a.optJSONObject(i) ?: return@mapNotNull null
-            val id = o.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            MyPlaylist(id, o.optString("name", "Playlist"), items(o.optJSONArray("items")))
-        }
+    private fun playlistsOf(a: JSONArray?): List<MyPlaylist> = a.objects().mapNotNull { o ->
+        val id = o.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        MyPlaylist(id, o.optString("name", "Playlist"), items(o.optJSONArray("items")))
     }
 
-    private fun entries(a: JSONArray?): List<Yt.Entry> =
-        if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let { o -> Yt.Entry.fromJson(o) } }
+    private fun json(items: List<Yt.Item>) = JSONArray(items.map { it.toJson() })
 
     fun exportJson(): String = JSONObject()
-        .put("favorites", JSONArray().apply { favorites.forEach { put(it.toJson()) } })
-        .put("history", JSONArray().apply { history.forEach { put(it.toJson()) } })
+        .put("favorites", json(favorites))
+        .put("history", json(history))
         .put("searches", JSONArray(searches))
-        .put("saved", JSONArray().apply { saved.forEach { put(it.toJson()) } })
-        .put("dislikes", JSONArray().apply { dislikes.forEach { put(it.toJson()) } })
-        .put("playlists", JSONArray().apply {
-            myPlaylists.forEach { p -> put(JSONObject().put("id", p.id).put("name", p.name).put("items", JSONArray().apply { p.items.forEach { put(it.toJson()) } })) }
-        })
-        .put("skips", JSONObject().apply { skips.forEach { (k, v) -> put(k, v) } })
-        .put("trackGenres", JSONObject().apply { trackGenres.forEach { (k, v) -> put(k, v) } })
-        .put("artistGenres", JSONObject().apply { artistGenres.forEach { (k, v) -> put(k, v) } })
-        .put("plays", JSONArray().apply {
-            plays.values.forEach { put(it.item.toJson().put("n", it.count).put("first", it.firstAt).put("last", it.lastAt)) }
-        })
+        .put("saved", JSONArray(saved.map { it.toJson() }))
+        .put("dislikes", json(dislikes))
+        .put("playlists", JSONArray(myPlaylists.map { JSONObject().put("id", it.id).put("name", it.name).put("items", json(it.items)) }))
+        .put("skips", JSONObject(skips))
+        .put("trackGenres", JSONObject(trackGenres))
+        .put("artistGenres", JSONObject(artistGenres))
+        .put("plays", JSONArray(plays.values.map { it.item.toJson().put("n", it.count).put("first", it.firstAt).put("last", it.lastAt) }))
         .toString()
 
     /** Unisce una copia di riserva a preferiti, salvati e cronologia attuali; restituisce quanti elementi nuovi. */
     fun mergeFrom(text: String): Int {
         val o = JSONObject(text)
-        val fav = items(o.optJSONArray("favorites")).filter { n -> favorites.none { it.videoId == n.videoId } }
-        val his = items(o.optJSONArray("history")).filter { n -> history.none { it.videoId == n.videoId } }
-        val sav = entries(o.optJSONArray("saved")).filter { n -> saved.none { it.browseId == n.browseId } }
-        val dis = items(o.optJSONArray("dislikes")).filter { n -> dislikes.none { it.videoId == n.videoId } }
+        val heard = history.mapTo(HashSet()) { it.videoId }
+        val fav = items(o.optJSONArray("favorites")).filter { !isFavorite(it.videoId) }
+        val his = items(o.optJSONArray("history")).filter { it.videoId !in heard }
+        val sav = entries(o.optJSONArray("saved")).filter { !isSaved(it.browseId) }
+        val dis = items(o.optJSONArray("dislikes")).filter { !isDisliked(it.videoId) }
         if (dis.isNotEmpty()) dislikes = dislikes + dis
         val inPlays = playsOf(o.optJSONArray("plays"))
         val mergedPlays = HashMap(plays)
@@ -301,13 +308,13 @@ class YtStore(context: Context) {
             }
             myPlaylists = (inLists.map { it.id } + myPlaylists.map { it.id }).distinct().mapNotNull { cur[it] }
         }
-        val inSkips = o.optJSONObject("skips")?.let { j -> j.keys().asSequence().associateWith { j.optInt(it) }.filterValues { it > 0 } }.orEmpty()
+        val inSkips = skipsOf(o.optJSONObject("skips"))
         if (inSkips.isNotEmpty()) skips = (skips.keys + inSkips.keys).associateWith { maxOf(skips[it] ?: 0, inSkips[it] ?: 0) }
-        trackGenres = strMap(o.optJSONObject("trackGenres")) + trackGenres
-        artistGenres = strMap(o.optJSONObject("artistGenres")) + artistGenres
+        trackGenres = o.optJSONObject("trackGenres").stringMap() + trackGenres
+        artistGenres = o.optJSONObject("artistGenres").stringMap() + artistGenres
         if (fav.isEmpty() && his.isEmpty() && sav.isEmpty()) { save(); return newPlays + dis.size + inSkips.size + newLists }
         favorites = favorites + fav
-        history = (history + his).take(300)
+        history = (history + his).take(MAX_HISTORY)
         saved = saved + sav
         save()
         return fav.size + his.size + sav.size + newPlays + newLists
@@ -316,24 +323,21 @@ class YtStore(context: Context) {
     /** Sostituisce tutto con i dati di [text] (sincronizzazione con il PC). */
     @Synchronized
     fun replaceFrom(text: String) {
-        val o = JSONObject(text)
-        favorites = items(o.optJSONArray("favorites"))
-        history = items(o.optJSONArray("history")).take(300)
-        searches = o.optJSONArray("searches")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
-        saved = entries(o.optJSONArray("saved"))
-        dislikes = items(o.optJSONArray("dislikes"))
-        plays = playsOf(o.optJSONArray("plays"))
-        myPlaylists = playlistsOf(o.optJSONArray("playlists"))
-        skips = o.optJSONObject("skips")?.let { j -> j.keys().asSequence().associateWith { j.optInt(it) }.filterValues { it > 0 } } ?: emptyMap()
-        trackGenres = strMap(o.optJSONObject("trackGenres"))
-        artistGenres = strMap(o.optJSONObject("artistGenres"))
+        readAll(JSONObject(text))
         tasteVersion++
         save()
     }
 
-    /** Scrive il file in coda su un thread dedicato: l'ordine è quello delle modifiche e il file non resta mai a metà. */
+    /** Scrive il file su un thread dedicato, sempre con i dati più recenti. */
     private fun save() {
-        writer.write(exportJson()) { AppLog.e("YouTube", "Salvataggio non riuscito", it) }
+        writer.write({ AppLog.e("YouTube", "Salvataggio non riuscito", it) }) { exportJson() }
         YtBackup.schedule()
+    }
+
+    private companion object {
+        const val MAX_HISTORY = 300
+
+        /** Brani di cui si ricordano ascolti e genere. */
+        const val MAX_TRACKS = 2000
     }
 }

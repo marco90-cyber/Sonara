@@ -65,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
@@ -79,10 +80,13 @@ import com.marco.mlplayer.tags.CoverSearch
 import com.marco.mlplayer.tags.TagData
 import com.marco.mlplayer.tags.TagFiles
 import com.marco.mlplayer.util.Http
+import com.marco.mlplayer.util.mmss
+import com.marco.mlplayer.yt.Yt
+import com.marco.mlplayer.yt.YtDownloads
+import com.marco.mlplayer.yt.YtOverrides
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 // ---------------------------------------------------------------- menu ⋮ del brano
 
@@ -103,23 +107,22 @@ fun TrackMenuSheet(env: AppEnv) {
                     listOf(t.artist, t.album).filter { it.isNotBlank() }.joinToString(" — "),
                     style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                val s = t.durationMs / 1000
                 Text(
-                    String.format(Locale.ITALY, "%d:%02d · %s", s / 60, s % 60, t.ext.lowercase()),
+                    mmss(t.durationMs),
                     style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant
                 )
             }
         }
         HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 4.dp), color = cs.outlineVariant)
         MenuEntry(Icons.Filled.Lyrics, "Testo", "Testo sincronizzato, fonti, traduzione") { env.openPage(Overlay.Lyrics) }
-        com.marco.mlplayer.yt.Yt.itemOf(t)?.let { yi ->
+        Yt.itemOf(t)?.let { yi ->
             MenuEntry(Icons.Filled.MusicNote, "Avvia radio", "Brani simili a questo, da YouTube Music") {
                 env.showTrackMenu = false; env.playWithRadio(yi)
             }
             MenuEntry(Icons.Filled.MusicNote, "Aggiungi a una playlist", "Una delle tue playlist, o una nuova") {
                 env.showTrackMenu = false; env.addToPlaylistItem = yi
             }
-            val changed = com.marco.mlplayer.yt.YtOverrides[yi.videoId]
+            val changed = YtOverrides[yi.videoId]
             MenuEntry(
                 Icons.Filled.SwapHoriz, "Cambia sorgente",
                 if (changed != null) "Ora: ${changed.target.title}" else "Audio sbagliato o videoclip? Scegli un altro brano da YouTube",
@@ -130,23 +133,17 @@ fun TrackMenuSheet(env: AppEnv) {
                 }
             }
         }
-        if (!t.uri.startsWith("yt:")) {
-            MenuEntry(Icons.Filled.Image, "Copertina", "Cerca su internet o scegli dalla galleria") { env.openPage(Overlay.Cover) }
-            MenuEntry(Icons.Filled.Edit, "Modifica tag", "Titolo, artista, album, anno, genere…") { env.openPage(Overlay.Tags) }
-        } else {
-            // i tag si modificano solo nei brani scaricati: si lavora sul file
-            val ft = com.marco.mlplayer.yt.YtDownloads.fileTrack(t)
-            if (ft != null) {
-                MenuEntry(Icons.Filled.Image, "Copertina", "Nel file scaricato: cerca su internet o scegli dalla galleria") { env.openPage(Overlay.Cover, ft) }
-                MenuEntry(Icons.Filled.Edit, "Modifica tag", "Nel file scaricato: titolo, artista, album, anno…") { env.openPage(Overlay.Tags, ft) }
-            }
+        // tag e copertina si scrivono solo nel file di un brano scaricato
+        YtDownloads.fileTrack(t)?.let { ft ->
+            MenuEntry(Icons.Filled.Image, "Copertina", "Nel file scaricato: cerca su internet o scegli dalla galleria") { env.openPage(Overlay.Cover, ft) }
+            MenuEntry(Icons.Filled.Edit, "Modifica tag", "Nel file scaricato: titolo, artista, album, anno…") { env.openPage(Overlay.Tags, ft) }
         }
         Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun MenuEntry(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, onClick: () -> Unit) {
+private fun MenuEntry(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(sub) },
@@ -199,7 +196,7 @@ fun CoverPage(env: AppEnv) {
         return
     }
     var query by remember(t.id) {
-        mutableStateOf(listOf(t.albumArtist.ifBlank { t.artist }, t.album.takeIf { it != "Album sconosciuto" } ?: t.title).joinToString(" "))
+        mutableStateOf("${t.artist} ${t.title}")
     }
     var results by remember { mutableStateOf<List<CoverResult>?>(null) }
     var searching by remember { mutableStateOf(false) }
@@ -355,12 +352,7 @@ fun TagEditorPage(env: AppEnv) {
         Column(Modifier.fillMaxSize()) { PageBar(env, "Modifica tag") }
         return
     }
-    val fromLibrary = TagData(
-        title = t.title, artist = t.artist, album = t.album.takeIf { it != "Album sconosciuto" }.orEmpty(),
-        albumArtist = t.albumArtist, year = if (t.year > 0) "${t.year}" else "", genre = t.genre.takeIf { it != "Sconosciuto" }.orEmpty(),
-        track = if (t.trackNo > 0) "${t.trackNo}" else "", disc = if (t.discNo > 0) "${t.discNo}" else "",
-    )
-    var data by remember(t.id) { mutableStateOf(fromLibrary) }
+    var data by remember(t.id) { mutableStateOf(TagData(title = t.title, artist = t.artist)) }
     var loaded by remember(t.id) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val editable = TagFiles.canEdit(t.ext)
@@ -393,7 +385,7 @@ fun TagEditorPage(env: AppEnv) {
                 Spacer(Modifier.width(16.dp))
                 Column {
                     Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(t.detailLine(), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text(t.ext.uppercase(), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
             }
             if (!editable) {

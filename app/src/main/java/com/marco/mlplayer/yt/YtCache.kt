@@ -15,7 +15,6 @@ import java.io.File
 @OptIn(UnstableApi::class)
 object YtCache {
     private var cache: SimpleCache? = null
-    private var dir: File? = null
 
     /** La cache (creata alla prima richiesta con la dimensione [maxMb]); null se spenta o non creabile. */
     @UnstableApi
@@ -23,7 +22,7 @@ object YtCache {
     fun get(context: Context, maxMb: Int): SimpleCache? {
         if (maxMb <= 0) return null
         cache?.let { return it }
-        val d = File(context.cacheDir, "audio").also { dir = it }
+        val d = File(context.cacheDir, "audio")
         return runCatching {
             SimpleCache(d, LeastRecentlyUsedCacheEvictor(maxMb * 1024L * 1024L), StandaloneDatabaseProvider(context))
         }.onFailure { AppLog.w("Cache", "Cache audio non creata: ${it.message}") }.getOrNull().also { cache = it }

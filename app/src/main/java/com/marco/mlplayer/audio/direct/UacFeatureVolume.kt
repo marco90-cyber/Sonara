@@ -4,6 +4,7 @@ package com.marco.mlplayer.audio.direct
 
 import android.hardware.usb.UsbDeviceConnection
 import android.util.Log
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -162,7 +163,7 @@ class UacFeatureVolume(
         val original = readVolume(unitId, channel)
         val step = resRaw.coerceAtLeast(256)
         val testCandidate = (maxRaw - 12 * step).coerceIn(minRaw, maxRaw - step)
-        val test = if (original != null && kotlin.math.abs(original - testCandidate) >= step) {
+        val test = if (original != null && abs(original - testCandidate) >= step) {
             testCandidate
         } else {
             (minRaw + 2 * step).coerceIn(minRaw, maxRaw)

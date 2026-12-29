@@ -4,10 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -49,7 +50,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.marco.mlplayer.audio.DspSettings
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.roundToInt
 
 internal fun fmt1(v: Float): String = String.format(Locale.ITALY, "%.1f", v)
@@ -237,11 +241,11 @@ internal fun ResponseCurve(
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        fun x(f: Double) = (kotlin.math.ln(f / 20.0) / kotlin.math.ln(1000.0)).toFloat() * w
+        fun x(f: Double) = (ln(f / 20.0) / ln(1000.0)).toFloat() * w
         fun y(v: Double) = (h / 2f - (v.toFloat() / rangeDb) * (h / 2f)).coerceIn(0f, h)
         // griglia: decadi e linee a +-6/12 dB
         for (f in listOf(100.0, 1000.0, 10000.0)) drawLine(Ml.outlineVariant, Offset(x(f), 0f), Offset(x(f), h), 1f)
-        for (d in listOf(-12.0, -6.0, 6.0, 12.0)) if (kotlin.math.abs(d) < rangeDb) drawLine(Ml.outlineVariant.copy(alpha = 0.5f), Offset(0f, y(d)), Offset(w, y(d)), 1f)
+        for (d in listOf(-12.0, -6.0, 6.0, 12.0)) if (abs(d) < rangeDb) drawLine(Ml.outlineVariant.copy(alpha = 0.5f), Offset(0f, y(d)), Offset(w, y(d)), 1f)
         drawLine(Ml.outline, Offset(0f, y(0.0)), Offset(w, y(0.0)), 1.dp.toPx())
         if (freqs.isEmpty() || db.size != freqs.size) return@Canvas
         val line = Path()
@@ -262,10 +266,10 @@ internal fun ResponseCurve(
 /** Etichette delle frequenze sotto un grafico (stessa scala logaritmica 20 Hz - 20 kHz). */
 @Composable
 internal fun FreqAxis(modifier: Modifier = Modifier) {
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth().height(14.dp)) {
+    BoxWithConstraints(modifier.fillMaxWidth().height(14.dp)) {
         val w = maxWidth
         for ((f, label) in listOf(20f to "20", 100f to "100", 1000f to "1k", 10000f to "10k")) {
-            val pos = com.marco.mlplayer.audio.DspSettings.freqToPos(f)
+            val pos = DspSettings.freqToPos(f)
             Text(
                 label, color = Ml.textFaint, fontSize = 10.sp,
                 modifier = Modifier.padding(start = (w * pos).coerceAtMost(w - 24.dp))

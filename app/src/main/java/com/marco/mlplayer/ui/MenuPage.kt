@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -82,7 +83,7 @@ private fun SettingsRow(env: AppEnv, item: MenuItem) {
             subtitle = item.sub,
             trailing = when {
                 item.chevron && item.value != null -> ({
-                    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(item.value, style = MaterialTheme.typography.labelLarge, color = cs.primary)
                         MLChevron()
                     }

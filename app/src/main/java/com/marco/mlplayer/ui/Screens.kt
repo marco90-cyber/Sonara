@@ -119,7 +119,7 @@ fun AppEnv.audioInfoScreen(): MenuScreen = MenuScreen("Info audio") {
     } else {
         listOf(
             info("Brano", t.title),
-            info("Formato", engine.audioInfo.ifBlank { t.detailLine() }),
+            info("Formato", engine.audioInfo.ifBlank { "Sconosciuto" }),
             info("Hi-Res", if (engine.hiResNow) "Sì" else "No"),
             info("Uscita", if (settings.adaptiveOutput) "Adattiva" else "Standard"),
             info("Equalizzatore", if (settings.dsp.master && settings.dsp.eq) "${settings.dsp.eqLabel()} attivo" else "Spento"),

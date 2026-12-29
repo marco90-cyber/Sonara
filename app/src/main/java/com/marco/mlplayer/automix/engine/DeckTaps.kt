@@ -4,6 +4,7 @@ package com.marco.mlplayer.automix.engine
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
 import kotlin.math.exp
 
 /** Everything AutoMix hooks into one deck's processed float output. */
@@ -98,7 +99,7 @@ class DeckLimiter {
         for (frame in 0 until frames) {
             var peak = 0.0
             for (channel in 0 until channelCount) {
-                val v = kotlin.math.abs(samples.get(base + frame * channelCount + channel).toDouble())
+                val v = abs(samples.get(base + frame * channelCount + channel).toDouble())
                 if (v > peak) peak = v
             }
             val wanted = if (peak > limit) limit / peak else 1.0

@@ -4,11 +4,11 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import com.marco.mlplayer.MLPlayerApp
 import com.marco.mlplayer.util.AppLog
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Copia di riserva nella cartella dei download, per ritrovare tutto dopo una reinstallazione:
@@ -51,9 +51,17 @@ object YtBackup {
         runCatching { io.submit { write() }.get(8, TimeUnit.SECONDS) }
     }
 
+    /** Impronta dell'ultimo testo scritto in ogni file: quelli non cambiati non si riscrivono. */
+    private val written = HashMap<String, Int>()
+
     private fun writeFile(root: DocumentFile, name: String, text: String) {
-        val f = root.findFile(name) ?: root.createFile("application/octet-stream", name) ?: return
-        app.contentResolver.openOutputStream(f.uri, "wt")?.use { it.write(text.toByteArray()) }
+        val key = "${root.uri}/$name"
+        val hash = text.hashCode()
+        val old = root.findFile(name)
+        if (old != null && written[key] == hash) return
+        val f = old ?: root.createFile("application/octet-stream", name) ?: return
+        app.contentResolver.openOutputStream(f.uri, "wt")?.use { it.write(text.toByteArray()) } ?: return
+        written[key] = hash
     }
 
     private fun write() {

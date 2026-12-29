@@ -7,9 +7,12 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.marco.mlplayer.util.AppLog
 
 enum class OutKind(val label: String) {
     Speaker("Altoparlante del telefono"),
@@ -97,7 +100,7 @@ class OutputMonitor(context: Context) {
         }, null)
     }
 
-    private val later = android.os.Handler(android.os.Looper.getMainLooper())
+    private val later = Handler(Looper.getMainLooper())
     private val again = Runnable { refresh() }
 
     /** Subito e di nuovo dopo 2,5 s: un dispositivo appena aggiunto può non essere ancora quello attivo. */
@@ -131,7 +134,7 @@ class OutputMonitor(context: Context) {
             lastSig = sig
             safeMode = false
             if (dev != null) {
-                com.marco.mlplayer.util.AppLog.i(
+                AppLog.i(
                     "Audio",
                     "Uscita attiva: ${dev.productName} (tipo ${dev.type}); frequenze=${dev.sampleRates.sorted()}; " +
                         "codifiche=${dev.encodings.sorted()}; canali=${dev.channelCounts.sorted()}"

@@ -1,17 +1,16 @@
 package com.marco.mlplayer.audio
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import com.marco.mlplayer.MainActivity
+import com.marco.mlplayer.util.actionIntent
+import com.marco.mlplayer.util.ensureChannel
+import com.marco.mlplayer.util.openAppIntent
+import com.marco.mlplayer.util.startDataSync
 import com.marco.mlplayer.yt.ImportRunner
 
 /** Tiene vivo l'app mentre una playlist si importa o si aggiorna e mostra l'avanzamento in una notifica. */
@@ -25,9 +24,7 @@ class ImportService : Service() {
             return START_NOT_STICKY
         }
         ImportNotify.ensureChannels(this)
-        val n = build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        else startForeground(ID, n)
+        startDataSync(ID, build())
         ImportRunner.onChange = { refresh() }
         // se il lavoro è già finito prima che il servizio partisse, la notifica non deve restare appesa
         if (!ImportRunner.active) refresh()
@@ -46,13 +43,6 @@ class ImportService : Service() {
 
     private fun build(): Notification {
         val s = ImportRunner.snapshot()
-        val stop = PendingIntent.getService(
-            this, 3, Intent(this, ImportService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val open = PendingIntent.getActivity(
-            this, 4, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
         val more = (s.queued - 1).coerceAtLeast(0)
         return NotificationCompat.Builder(this, ImportNotify.CHANNEL_PROGRESS)
             .setSmallIcon(android.R.drawable.stat_sys_download)
@@ -62,8 +52,8 @@ class ImportService : Service() {
             .setProgress(s.total.coerceAtLeast(1), s.done, s.total == 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(open)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Interrompi", stop)
+            .setContentIntent(openAppIntent(4))
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Interrompi", actionIntent(3, ACTION_STOP))
             .build()
     }
 
@@ -84,28 +74,19 @@ object ImportNotify {
     private const val CHANNEL_DONE = "imports_done"
 
     fun ensureChannels(ctx: Context) {
-        if (Build.VERSION.SDK_INT < 26) return
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL_PROGRESS) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_PROGRESS, "Importazione playlist", NotificationManager.IMPORTANCE_LOW))
-        }
-        if (nm.getNotificationChannel(CHANNEL_DONE) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_DONE, "Playlist importate", NotificationManager.IMPORTANCE_DEFAULT))
-        }
+        ctx.ensureChannel(CHANNEL_PROGRESS, "Importazione playlist")
+        ctx.ensureChannel(CHANNEL_DONE, "Playlist importate", NotificationManager.IMPORTANCE_DEFAULT)
     }
 
     private fun post(ctx: Context, id: Int, title: String, text: String) {
         ensureChannels(ctx)
-        val open = PendingIntent.getActivity(
-            ctx, 5, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
         val n = NotificationCompat.Builder(ctx, CHANNEL_DONE)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
-            .setContentIntent(open)
+            .setContentIntent(ctx.openAppIntent(5))
             .build()
         runCatching { ctx.getSystemService(NotificationManager::class.java).notify(id, n) }
     }

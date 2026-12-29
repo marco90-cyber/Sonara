@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -37,6 +36,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,9 +49,12 @@ import com.marco.mlplayer.automix.analysis.BAND_COLUMN_MS
 import com.marco.mlplayer.automix.api.MixDeckView
 import com.marco.mlplayer.automix.api.MixView
 import com.marco.mlplayer.automix.engine.MixCurve
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 // Fixed frequency and transport colors keep this studio view readable with monochrome app palettes.
 internal val StudioSurface = Color(0xFF111115)
@@ -285,7 +288,7 @@ private fun DrawScope.drawMix(view: MixView) {
     val mixEnd = mixStart + view.overlapMs
     var beat = origin + ceil((mixStart - origin) / beatMs) * beatMs
     while (beat <= mixEnd) {
-        val downbeat = barMs != null && kotlin.math.abs((beat - origin) % barMs) < 1.0
+        val downbeat = barMs != null && abs((beat - origin) % barMs) < 1.0
         val x = plot.boxLeft + ((beat - mixStart) / view.overlapMs * boxWidth).toFloat()
         drawLine(
             StudioContent.copy(alpha = if (downbeat) 0.14f else 0.05f),
@@ -352,7 +355,7 @@ private fun DrawScope.drawLane(deck: MixDeckView, lane: Lane, top: Float, height
         var x = 0f
         var i = 0
         while (x < size.width) {
-            val h = (0.25f + 0.55f * kotlin.math.abs(kotlin.math.sin(i * 0.37f) * kotlin.math.cos(i * 0.11f))) * half
+            val h = (0.25f + 0.55f * abs(sin(i * 0.37f) * cos(i * 0.11f))) * half
             drawRect(StudioContent.copy(alpha = 0.1f), Offset(floor(x), center - h), Size(barWidth, h * 2f))
             x += pitch * 2f
             i++

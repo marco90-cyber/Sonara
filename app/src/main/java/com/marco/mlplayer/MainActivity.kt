@@ -2,25 +2,32 @@ package com.marco.mlplayer
 
 import android.Manifest
 import android.content.Intent
-import android.graphics.Color
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
+import android.provider.DocumentsContract
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.marco.mlplayer.connect.Transfers
 import com.marco.mlplayer.ui.Actions
 import com.marco.mlplayer.ui.PlayerApp
 import com.marco.mlplayer.util.AppLog
+import com.marco.mlplayer.util.AsyncFileWriter
+import com.marco.mlplayer.yt.DataTransfer
 import com.marco.mlplayer.yt.YtBackup
 import com.marco.mlplayer.yt.YtDownloads
+import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -38,15 +45,15 @@ class MainActivity : ComponentActivity(), Actions {
                 }
                 if (selectiveImport) {
                     selectiveImport = false
-                    app.env.message = if (text == null) "File non leggibile" else com.marco.mlplayer.connect.Transfers.importText(app, text)
+                    app.env.message = if (text == null) "File non leggibile" else Transfers.importText(app, text)
                     return@launch
                 }
-                val msg = text?.let { withContext(Dispatchers.IO) { runCatching { com.marco.mlplayer.yt.DataTransfer.import(app, it) }.getOrNull() } }
+                val msg = text?.let { withContext(Dispatchers.IO) { runCatching { DataTransfer.import(app, it) }.getOrNull() } }
                 if (msg == null) {
                     app.env.message = "Non è un file di backup di Sonara"
                 } else {
                     app.env.message = "$msg: riavvio l'app"
-                    kotlinx.coroutines.delay(1500)
+                    delay(1500)
                     restartApp()
                 }
             }
@@ -198,14 +205,14 @@ class MainActivity : ComponentActivity(), Actions {
         // prima si scrive tutto su disco (fuori dal thread principale), poi si riparte
         Thread {
             runCatching { app.settings.flush() }
-            runCatching { com.marco.mlplayer.util.AsyncFileWriter.flushAll() }
+            runCatching { AsyncFileWriter.flushAll() }
             runCatching { YtBackup.flush() }
             runOnUiThread {
                 val launch = packageManager.getLaunchIntentForPackage(packageName)
                     ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 if (launch != null) startActivity(launch)
                 finishAffinity()
-                android.os.Process.killProcess(android.os.Process.myPid())
+                Process.killProcess(Process.myPid())
             }
         }.start()
     }
@@ -215,7 +222,7 @@ class MainActivity : ComponentActivity(), Actions {
             // il selettore si apre già sulla cartella della musica
             val start = runCatching {
                 val t = Uri.parse(tree)
-                android.provider.DocumentsContract.buildDocumentUriUsingTree(t, android.provider.DocumentsContract.getTreeDocumentId(t))
+                DocumentsContract.buildDocumentUriUsingTree(t, DocumentsContract.getTreeDocumentId(t))
             }.getOrNull()
             writePicker.launch(start)
         } catch (e: Exception) {
@@ -223,14 +230,18 @@ class MainActivity : ComponentActivity(), Actions {
         }
     }
 
+    /** Apre il pannello di condivisione; [fill] aggiunge il testo o il file. */
+    private fun send(mime: String, subject: String, title: String = subject, fill: Intent.() -> Unit) =
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_SUBJECT, subject).apply(fill), title))
+
+    private fun sendFile(file: File, mime: String, subject: String, title: String = subject) = send(mime, subject, title) {
+        putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(this@MainActivity, "$packageName.files", file))
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
     override fun shareText(text: String, subject: String) {
         try {
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, text)
-                putExtra(Intent.EXTRA_SUBJECT, subject)
-            }
-            startActivity(Intent.createChooser(send, subject))
+            send("text/plain", subject) { putExtra(Intent.EXTRA_TEXT, text) }
         } catch (e: Exception) {
             AppLog.w("App", "Condivisione non riuscita", e)
         }
@@ -246,7 +257,7 @@ class MainActivity : ComponentActivity(), Actions {
 
     override fun exportData() = shareBackup(null)
 
-    override fun exportSelected() = shareBackup { app -> com.marco.mlplayer.connect.Transfers.exportText(app) }
+    override fun exportSelected() = shareBackup { app -> Transfers.exportText(app) }
 
     override fun importSelected() {
         selectiveImport = true
@@ -258,18 +269,11 @@ class MainActivity : ComponentActivity(), Actions {
         val app = application as MLPlayerApp
         app.appScope.launch {
             try {
-                val text = if (make == null) withContext(Dispatchers.IO) { com.marco.mlplayer.yt.DataTransfer.export(app) } else make(app) ?: return@launch
+                val text = if (make == null) withContext(Dispatchers.IO) { DataTransfer.export(app) } else make(app) ?: return@launch
                 val file = withContext(Dispatchers.IO) {
-                    java.io.File(cacheDir, com.marco.mlplayer.yt.DataTransfer.FILE).also { it.writeText(text) }
+                    File(cacheDir, DataTransfer.FILE).also { it.writeText(text) }
                 }
-                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.files", file)
-                val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "application/json"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_SUBJECT, "Backup di Sonara")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                startActivity(Intent.createChooser(send, "Esporta i dati di Sonara"))
+                sendFile(file, "application/json", "Backup di Sonara", "Esporta i dati di Sonara")
             } catch (e: Exception) {
                 AppLog.e("App", "Esportazione non riuscita", e)
                 app.env.message = "Esportazione non riuscita (dettagli nel log)"
@@ -287,16 +291,9 @@ class MainActivity : ComponentActivity(), Actions {
 
     override fun shareFile(fileName: String, text: String, mime: String, subject: String) {
         try {
-            val dir = java.io.File(cacheDir, "export").apply { mkdirs() }
-            val file = java.io.File(dir, fileName).also { it.writeText(text) }
-            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = mime
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, subject)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(Intent.createChooser(send, subject))
+            val dir = File(cacheDir, "export").apply { mkdirs() }
+            val file = File(dir, fileName).also { it.writeText(text) }
+            sendFile(file, mime, subject)
         } catch (e: Exception) {
             AppLog.e("App", "Condivisione del file non riuscita", e)
             (application as MLPlayerApp).env.message = "Esportazione non riuscita (dettagli nel log)"
@@ -305,15 +302,7 @@ class MainActivity : ComponentActivity(), Actions {
 
     override fun shareLog() {
         try {
-            val file = AppLog.exportFile(this)
-            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "Log di Sonara")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(Intent.createChooser(send, "Condividi log"))
+            sendFile(AppLog.exportFile(this), "text/plain", "Log di Sonara", "Condividi log")
         } catch (e: Exception) {
             AppLog.e("App", "Condivisione del log non riuscita", e)
         }

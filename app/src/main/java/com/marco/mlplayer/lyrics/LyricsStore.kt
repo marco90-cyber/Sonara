@@ -1,8 +1,6 @@
 package com.marco.mlplayer.lyrics
 
 import android.content.Context
-import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -11,9 +9,10 @@ import androidx.compose.runtime.setValue
 import com.marco.mlplayer.data.Settings
 import com.marco.mlplayer.data.Track
 import com.marco.mlplayer.tags.TagFiles
-import com.marco.mlplayer.yt.YtDownloads
 import com.marco.mlplayer.tags.WriteResult
 import com.marco.mlplayer.util.AppLog
+import com.marco.mlplayer.yt.YtDownloads
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -22,7 +21,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
 
 /** Stato di una fonte nella scelta della fonte. */
 sealed class SourceState {
@@ -45,7 +43,6 @@ class LyricsStore(private val ctx: Context, private val settings: Settings) {
     /** Fonti locali, mostrate nella scelta della fonte insieme a quelle online. */
     companion object {
         const val SRC_FILE = "Nel file"
-        const val SRC_LRC = "File .lrc"
         const val SRC_MANUAL = "Scritto a mano"
         const val SRC_AI = "Generato con AI"
         const val AUTO = "auto"
@@ -75,7 +72,7 @@ class LyricsStore(private val ctx: Context, private val settings: Settings) {
 
     private val pending = LinkedHashMap<String, Pair<Track, String>>()
 
-    private fun query(t: Track) = LyricsQuery(t.title, t.artist, if (t.album == "Album sconosciuto") "" else t.album, (t.durationMs / 1000).toInt())
+    private fun query(t: Track) = LyricsQuery(t.title, t.artist, (t.durationMs / 1000).toInt())
 
     // ---------------------------------------------------------------- ritardo per brano
 
@@ -131,28 +128,8 @@ class LyricsStore(private val ctx: Context, private val settings: Settings) {
                 return l
             }
         }
-        readSidecar(t)?.let { text ->
-            val l = Lrc.parse(text, SRC_LRC)
-            if (!l.isEmpty) {
-                sources[SRC_LRC] = SourceState.Found(l)
-                return l
-            }
-        }
         return null
     }
-
-    /** File .lrc con lo stesso nome del brano, nella stessa cartella. */
-    private fun readSidecar(t: Track): String? = runCatching {
-        val tree = TagFiles.treeOf(settings, t.uri) ?: return null
-        val docId = DocumentsContract.getDocumentId(Uri.parse(t.uri))
-        val base = docId.substringBeforeLast('.')
-        for (ext in listOf("lrc", "LRC", "txt")) {
-            val u = DocumentsContract.buildDocumentUriUsingTree(Uri.parse(tree), "$base.$ext")
-            val text = runCatching { ctx.contentResolver.openInputStream(u)?.use { String(it.readBytes(), Charsets.UTF_8) } }.getOrNull()
-            if (!text.isNullOrBlank()) return text
-        }
-        null
-    }.getOrNull()
 
     /**
      * Cerca in tutte le fonti online insieme (ognuna con un tempo massimo).

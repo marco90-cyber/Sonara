@@ -1,26 +1,23 @@
 package com.marco.mlplayer.ui
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.Speaker
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,18 +31,24 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -53,9 +56,12 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speaker
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -65,66 +71,65 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.marco.mlplayer.data.Track
+import com.marco.mlplayer.data.rememberCover
 import com.marco.mlplayer.ui.automix.AutoMixBadge
 import com.marco.mlplayer.ui.automix.AutoMixPopupHost
 import com.marco.mlplayer.ui.automix.AutoMixPopupState
 import com.marco.mlplayer.ui.automix.PlayProgress
 import com.marco.mlplayer.ui.automix.autoMixIdentity
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.Surface
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.marco.mlplayer.data.Track
-import com.marco.mlplayer.data.rememberCover
-import com.marco.mlplayer.yt.Yt
 import com.marco.mlplayer.util.khz
 import com.marco.mlplayer.util.mmss
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import com.marco.mlplayer.yt.Yt
+import com.marco.mlplayer.yt.YtDownloads
+import com.marco.mlplayer.yt.YtTaste
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Volume: cursore 0..1 con scala in dB (60 dB di escursione). */
 private fun gainToPos(g: Float): Float = if (g <= 0.001f) 0f else (1f + 20f * log10(g) / 60f).coerceIn(0f, 1f)
 private fun posToGain(p: Float): Float = if (p <= 0.005f) 0f else 10f.pow((p - 1f) * 60f / 20f)
-
-/** Qualità della sorgente, per il chip sotto il lettore. */
-private fun sourceLabel(t: Track): String = buildList {
-    add(t.formatLabel)
-    val q = buildList {
-        if (t.bits > 0) add("${t.bits} bit")
-        if (t.sampleRate > 0) add(khz(t.sampleRate))
-    }.joinToString(" / ")
-    if (q.isNotBlank()) add(q) else if (t.bitrateKbps > 0) add("${t.bitrateKbps} kbps")
-}.joinToString(" · ")
 
 /** Sezione Lettore: copertina, brano, avanzamento, comandi, VU meter e qualità dell'uscita. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -139,8 +144,8 @@ fun NowPlayingPage(env: AppEnv) {
     var dur by remember { mutableLongStateOf(0L) }
     var drag by remember { mutableFloatStateOf(-1f) }
     var swipeX by remember { mutableFloatStateOf(0f) }
-    val swipeScope = androidx.compose.runtime.rememberCoroutineScope()
-    var swipeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val swipeScope = rememberCoroutineScope()
+    var swipeJob by remember { mutableStateOf<Job?>(null) }
     LaunchedEffect(t?.id, e.isPlaying) {
         while (true) {
             pos = e.player.currentPosition
@@ -206,7 +211,7 @@ fun NowPlayingPage(env: AppEnv) {
                             val f = (swipeX / size.width).coerceIn(-1f, 1f)
                             translationX = swipeX
                             rotationZ = f * 6f
-                            alpha = 1f - kotlin.math.abs(f) * 0.6f
+                            alpha = 1f - abs(f) * 0.6f
                         }
                         .pointerInput(t?.id) {
                             // doppio tocco: mi piace (solo brani di YouTube Music)
@@ -224,20 +229,20 @@ fun NowPlayingPage(env: AppEnv) {
                                     val w = size.width.toFloat()
                                     swipeJob = swipeScope.launch {
                                         val spring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.75f, stiffness = 400f)
-                                        if (kotlin.math.abs(x) > w * 0.22f) {
+                                        if (abs(x) > w * 0.22f) {
                                             // fuori dallo schermo, cambio brano, la nuova copertina rientra dal lato opposto
                                             val dir = if (x < 0) -1f else 1f
-                                            androidx.compose.animation.core.animate(x, dir * w, animationSpec = androidx.compose.animation.core.tween(130)) { v, _ -> swipeX = v }
+                                            animate(x, dir * w, animationSpec = tween(130)) { v, _ -> swipeX = v }
                                             fb.tapScreen()
                                             if (dir < 0) e.next() else e.previous()
                                             swipeX = -dir * w * 0.5f
-                                            androidx.compose.animation.core.animate(swipeX, 0f, animationSpec = spring) { v, _ -> swipeX = v }
+                                            animate(swipeX, 0f, animationSpec = spring) { v, _ -> swipeX = v }
                                         } else {
-                                            androidx.compose.animation.core.animate(x, 0f, animationSpec = spring) { v, _ -> swipeX = v }
+                                            animate(x, 0f, animationSpec = spring) { v, _ -> swipeX = v }
                                         }
                                     }
                                 },
-                                onDragCancel = { swipeJob = swipeScope.launch { androidx.compose.animation.core.animate(swipeX, 0f) { v, _ -> swipeX = v } } },
+                                onDragCancel = { swipeJob = swipeScope.launch { animate(swipeX, 0f) { v, _ -> swipeX = v } } },
                             ) { change, d -> change.consume(); swipeX += d }
                         }
                         .clip(RoundedCornerShape(28.dp)).background(cs.primaryContainer),
@@ -269,7 +274,7 @@ fun NowPlayingPage(env: AppEnv) {
                             // premuto: cerchio pieno di colore, così si vede subito
                             IconButton(
                                 onClick = { fb.tapScreen(); env.app.ytStore.toggleDislike(yi); if (!dis) env.message = "Non lo proporrò più nei suggerimenti" },
-                                modifier = Modifier.padding(4.dp).clip(CircleShape).background(if (dis) cs.error else androidx.compose.ui.graphics.Color.Transparent),
+                                modifier = Modifier.padding(4.dp).clip(CircleShape).background(if (dis) cs.error else Color.Transparent),
                             ) {
                                 Icon(
                                     Icons.Filled.ThumbDown,
@@ -280,7 +285,7 @@ fun NowPlayingPage(env: AppEnv) {
                             Box(Modifier.width(1.dp).height(22.dp).background(cs.outline.copy(alpha = 0.6f)))
                             IconButton(
                                 onClick = { fb.tapScreen(); env.app.ytStore.toggleFavorite(yi) },
-                                modifier = Modifier.padding(4.dp).clip(CircleShape).background(if (fav) cs.primary else androidx.compose.ui.graphics.Color.Transparent),
+                                modifier = Modifier.padding(4.dp).clip(CircleShape).background(if (fav) cs.primary else Color.Transparent),
                             ) {
                                 Icon(
                                     Icons.Filled.ThumbUp,
@@ -324,7 +329,7 @@ fun NowPlayingPage(env: AppEnv) {
                     val ytItem = t?.let { Yt.itemOf(it) }
                     if (ytItem != null && t != null) {
                         // più artisti: ognuno si tocca da solo e apre la sua pagina
-                        val names = com.marco.mlplayer.yt.YtTaste.artistNames(ytItem.artist).ifEmpty { listOf(ytItem.artist) }
+                        val names = YtTaste.artistNames(ytItem.artist).ifEmpty { listOf(ytItem.artist) }
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             names.forEachIndexed { i, n ->
                                 Text(
@@ -433,7 +438,7 @@ fun NowPlayingPage(env: AppEnv) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.MusicNote, null, tint = cs.onPrimaryContainer)
-                        if (next.coverUrl.isNotBlank()) coil.compose.AsyncImage(next.coverUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        if (next.coverUrl.isNotBlank()) AsyncImage(next.coverUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -470,9 +475,9 @@ fun QueueSheet(env: AppEnv) {
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f)
             )
-            androidx.compose.material3.TextButton(
+            TextButton(
                 enabled = queueItems.isNotEmpty(),
-                onClick = { saveName = "Coda del ${java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date())}"; saving = true },
+                onClick = { saveName = "Coda del ${SimpleDateFormat("d MMM", Locale.getDefault()).format(Date())}"; saving = true },
             ) { Text("Salva come playlist") }
         }
         LazyColumn(state = list, modifier = Modifier.fillMaxWidth()) {
@@ -500,28 +505,28 @@ fun QueueSheet(env: AppEnv) {
         }
         Spacer(Modifier.height(16.dp))
     }
-    if (saving) androidx.compose.material3.AlertDialog(
+    if (saving) AlertDialog(
         onDismissRequest = { saving = false },
         title = { Text("Salva la coda come playlist") },
-        text = { androidx.compose.material3.OutlinedTextField(value = saveName, onValueChange = { saveName = it }, singleLine = true, label = { Text("Nome") }) },
+        text = { OutlinedTextField(value = saveName, onValueChange = { saveName = it }, singleLine = true, label = { Text("Nome") }) },
         confirmButton = {
-            androidx.compose.material3.TextButton(onClick = {
-                val p = env.app.ytStore.createPlaylistWith(saveName, queueItems)
+            TextButton(onClick = {
+                val p = env.app.ytStore.createPlaylist(saveName, queueItems)
                 saving = false
                 env.message = "Playlist «${p.name}» creata con ${p.items.size} brani"
             }) { Text("Salva") }
         },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = { saving = false }) { Text("Annulla") } },
+        dismissButton = { TextButton(onClick = { saving = false }) { Text("Annulla") } },
     )
 }
 
 /** Apre la pagina dell'artista (il primo se sono più d'uno): lo cerco su YouTube Music e lo mostro nella Home. */
 private fun openArtist(env: AppEnv, artist: String) {
-    val name = com.marco.mlplayer.yt.YtTaste.artistNames(artist).firstOrNull() ?: return
+    val name = YtTaste.artistNames(artist).firstOrNull() ?: return
     env.app.appScope.launch {
-        val hit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val hit = withContext(Dispatchers.IO) {
             runCatching { Yt.searchEntries(name, Yt.Kind.Artists, 1) }.getOrNull()
-                ?.firstOrNull { com.marco.mlplayer.yt.YtTaste.norm(it.title) == com.marco.mlplayer.yt.YtTaste.norm(name) }
+                ?.firstOrNull { YtTaste.norm(it.title) == YtTaste.norm(name) }
         }
         if (hit == null) { env.message = "Artista non trovato su YouTube Music"; return@launch }
         YtUi.reset()
@@ -550,14 +555,13 @@ private fun PlayerExtraInfo(env: AppEnv, t: Track?) {
     val st = env.settings
     if (t == null || !(st.infoQuality || st.infoBitrate || st.infoChannels || st.infoOutput || st.infoLevel || st.infoSource || st.infoPath || st.infoMore)) return
     val e = env.engine
-    val quality = e.audioInfo.ifBlank { sourceLabel(t) } // letto anche per ridisegnare quando il DSP cambia formato
+    val quality = e.audioInfo // letto anche per ridisegnare quando il DSP cambia formato
     val dsp = e.eqProcessor.info
     val om = e.outputMonitor
     val outName = om.kind.label + if (om.name.isNotBlank()) " · ${om.name}" else ""
-    val isYt = t.id.startsWith("yt_")
     val chips = buildList<Pair<ImageVector, String>> {
         if (st.infoQuality && quality.isNotBlank()) add(Icons.Filled.GraphicEq to quality)
-        if (st.infoBitrate && t.bitrateKbps > 0) add(Icons.Filled.Speed to "${t.bitrateKbps} kbps")
+        if (st.infoBitrate && e.bitrateKbps > 0) add(Icons.Filled.Speed to "${e.bitrateKbps} kbps")
         if (st.infoChannels) {
             when (dsp.channels) { 0 -> null; 1 -> "Mono"; 2 -> "Stereo"; else -> "${dsp.channels} canali" }
                 ?.let { add(Icons.Filled.Speaker to it) }
@@ -567,27 +571,20 @@ private fun PlayerExtraInfo(env: AppEnv, t: Track?) {
             add(Icons.Filled.Headphones to "Uscita: $outName$fmt")
         }
         if (st.infoLevel) {
-            val rg = dsp.replayGainDb?.let { String.format(java.util.Locale.ITALY, "ReplayGain %+.1f dB", it) } ?: "ReplayGain non applicato"
-            add(Icons.Filled.Equalizer to if (dsp.inputGainDb != 0f) rg + String.format(java.util.Locale.ITALY, " · guadagno %+.1f dB", dsp.inputGainDb) else rg)
+            val rg = dsp.replayGainDb?.let { String.format(Locale.ITALY, "ReplayGain %+.1f dB", it) } ?: "ReplayGain non applicato"
+            add(Icons.Filled.Equalizer to if (dsp.inputGainDb != 0f) rg + String.format(Locale.ITALY, " · guadagno %+.1f dB", dsp.inputGainDb) else rg)
         }
         if (st.infoSource) {
             add(
-                when {
-                    !isYt -> Icons.Filled.PhoneAndroid to "File locale"
-                    com.marco.mlplayer.yt.YtDownloads.isDownloaded(t.id.removePrefix("yt_")) -> Icons.Filled.DownloadDone to "Scaricato sul telefono"
-                    else -> Icons.Filled.Cloud to "In streaming da YouTube Music"
-                }
+                if (YtDownloads.isDownloaded(t.id.removePrefix("yt_"))) Icons.Filled.DownloadDone to "Scaricato sul telefono"
+                else Icons.Filled.Cloud to "In streaming da YouTube Music"
             )
         }
         if (st.infoPath) {
-            val src = if (isYt) "YouTube Music" else "File"
             val mid = if (dsp.bypass) "senza DSP" else "DSP"
-            add(Icons.Filled.Timeline to "$src → $mid → ${om.kind.label}")
+            add(Icons.Filled.Timeline to "YouTube Music → $mid → ${om.kind.label}")
         }
-        if (st.infoMore) {
-            val l = listOf(t.album, t.year.takeIf { it > 0 }?.toString().orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
-            if (l.isNotBlank()) add(Icons.Filled.Album to l)
-        }
+        if (st.infoMore && t.album.isNotBlank()) add(Icons.Filled.Album to t.album)
     }
     if (chips.isEmpty()) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

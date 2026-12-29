@@ -4,6 +4,7 @@ package com.marco.mlplayer.audio.direct
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioRouting
 import android.media.AudioTrack
 import android.media.PlaybackParams
 import android.os.Build
@@ -48,7 +49,7 @@ class DirectTrackStream(private val attributes: AudioAttributes) {
     private var headWraps = 0L
     @Volatile private var dead = false
     @Volatile private var routedDeviceId: Int? = null
-    private val routingListener = android.media.AudioRouting.OnRoutingChangedListener { router ->
+    private val routingListener = AudioRouting.OnRoutingChangedListener { router ->
         // The track follows Android to a new device (Bluetooth on/off, jack…).
         // The new output may be mixed: declare the stream lost so the sink
         // renegotiates and re-verifies instead of claiming "direct".

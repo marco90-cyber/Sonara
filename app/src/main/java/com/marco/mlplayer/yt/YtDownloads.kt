@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.core.content.ContextCompat
@@ -15,6 +17,11 @@ import com.marco.mlplayer.tags.TagFiles
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.AsyncFileWriter
 import com.marco.mlplayer.util.Net
+import com.marco.mlplayer.util.RangeDownload
+import com.marco.mlplayer.util.objects
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -22,9 +29,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Brani scaricati nella cartella scelta dall'utente, raggruppati per playlist, album o artista
@@ -89,24 +93,21 @@ object YtDownloads {
             if (!indexFile.exists()) return
             val text = indexFile.readText().trim()
             // formato vecchio: solo l'elenco dei brani; nuovo: oggetto con "entries" e "groups"
-            val root = if (text.startsWith("[")) null else JSONObject(text)
-            val arr = root?.optJSONArray("entries") ?: if (root == null) JSONArray(text) else JSONArray()
-            root?.optJSONArray("groups")?.let { g -> for (i in 0 until g.length()) groups.add(parseGroup(g.getJSONObject(i))) }
-            for (i in 0 until arr.length()) parseEntry(arr.getJSONObject(i))?.let { entries.add(it) }
+            val root = if (text.startsWith("[")) JSONObject().put("entries", JSONArray(text)) else JSONObject(text)
+            groups.addAll(root.optJSONArray("groups").objects().map { parseGroup(it) })
+            entries.addAll(root.optJSONArray("entries").objects().mapNotNull { parseEntry(it) })
         }.onFailure { AppLog.w(TAG, "Elenco download non leggibile", it) }
     }
 
-    fun exportJson(): String {
-        val a = JSONArray()
-        entries.forEach { a.put(it.item.toJson().put("uri", it.uri).put("group", it.group).put("path", it.path)) }
-        val g = JSONArray()
-        groups.forEach { g.put(JSONObject().put("id", it.id).put("kind", it.kind).put("title", it.title).put("thumb", it.thumb)) }
-        return JSONObject().put("entries", a).put("groups", g).toString()
-    }
+    // toList(): una copia ferma, perché si legge dal thread di scrittura mentre l'elenco può cambiare
+    fun exportJson(): String = JSONObject()
+        .put("entries", JSONArray(entries.toList().map { it.item.toJson().put("uri", it.uri).put("group", it.group).put("path", it.path) }))
+        .put("groups", JSONArray(groups.toList().map { JSONObject().put("id", it.id).put("kind", it.kind).put("title", it.title).put("thumb", it.thumb) }))
+        .toString()
 
     /** Scrive l'indice fuori dal thread principale (in coda, in modo atomico) e aggiorna la copia di riserva. */
     private fun save() {
-        writer.write(exportJson()) { AppLog.w(TAG, "Elenco download non salvato", it) }
+        writer.write({ AppLog.w(TAG, "Elenco download non salvato", it) }) { exportJson() }
         YtBackup.schedule()
     }
 
@@ -118,12 +119,9 @@ object YtDownloads {
             val d = if (dir.isEmpty()) root else root.findFile(dir)?.takeIf { it.isDirectory }
             d?.listFiles()?.mapNotNull { f -> f.name?.let { it to f } }?.toMap() ?: emptyMap()
         }
-        val gs = ArrayList<Group>()
-        o.optJSONArray("groups")?.let { g -> for (i in 0 until g.length()) gs.add(parseGroup(g.getJSONObject(i))) }
+        val gs = o.optJSONArray("groups").objects().map { parseGroup(it) }
         val found = ArrayList<Entry>()
-        val arr = o.optJSONArray("entries") ?: JSONArray()
-        for (i in 0 until arr.length()) {
-            val x = arr.getJSONObject(i)
+        for (x in o.optJSONArray("entries").objects()) {
             val path = x.optString("path")
             if (path.isBlank()) continue
             val dir = path.substringBeforeLast('/', "")
@@ -143,7 +141,12 @@ object YtDownloads {
         }
     }
 
-    fun isDownloaded(videoId: String) = entries.any { it.item.videoId == videoId }
+    private val downloadedIds by derivedStateOf { entries.mapTo(HashSet()) { it.item.videoId } }
+
+    /** Quanti brani diversi sono scaricati. */
+    val songCount: Int get() = downloadedIds.size
+
+    fun isDownloaded(videoId: String) = videoId in downloadedIds
     fun isBusy(videoId: String) = progress.containsKey(videoId)
     fun groupBusy(groupId: String) = jobGroup.containsValue(groupId)
     fun hasFolder() = app.settings.downloadDir.isNotBlank()
@@ -152,7 +155,7 @@ object YtDownloads {
 
     /** Indirizzo del file scaricato, se c'è ancora; chiamato dal lettore all'apertura del brano. */
     fun fileUri(videoId: String): Uri? {
-        val e = entries.firstOrNull { it.item.videoId == videoId } ?: return null
+        val e = entries.toList().firstOrNull { it.item.videoId == videoId } ?: return null
         val uri = Uri.parse(e.uri)
         val ok = runCatching { DocumentFile.fromSingleUri(app, uri)?.exists() == true }.getOrDefault(false)
         if (!ok) {
@@ -343,7 +346,7 @@ object YtDownloads {
         save()
     }
 
-    private class Cancelled : IOException("Annullato")
+    private class Cancelled : Exception("Annullato")
 
     fun safeName(s: String) = s.replace(UNSAFE_CHARS, " ").replace(SPACES, " ").trim().take(120)
 
@@ -364,41 +367,14 @@ object YtDownloads {
         val base = safeName("${item.artist} - ${item.title}").ifBlank { item.videoId }
         val doc = dir.createFile(mime, "$base.$ext") ?: throw IOException("Impossibile creare il file")
         try {
-            var pos = 0L
-            var total = -1L
-            val buf = ByteArray(64 * 1024)
-            app.contentResolver.openOutputStream(doc.uri, "w")!!.use { out ->
-                while (total < 0 || pos < total) {
-                    val end = pos + 4L * 1024 * 1024 - 1
-                    val req = Request.Builder().url(res.url)
-                        .header("Range", "bytes=$pos-$end")
-                        .header("User-Agent", Net.BROWSER_UA)
-                        .build()
-                    http.newCall(req).execute().use { r ->
-                        if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-                        if (total < 0) {
-                            total = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
-                                ?: r.body?.contentLength()?.takeIf { it > 0 } ?: throw IOException("Dimensione sconosciuta")
-                        }
-                        val input = (r.body ?: throw IOException("Risposta vuota")).byteStream()
-                        var got = 0L
-                        while (true) {
-                            if (cancelId == item.videoId) throw Cancelled()
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            got += n; pos += n
-                            val pct = (pos * 100 / total).toInt().coerceIn(0, 99)
-                            if (progress[item.videoId] != pct) {   // aggiorna solo quando la percentuale cambia
-                                progress[item.videoId] = pct
-                                changed()
-                            }
-                        }
-                        if (got <= 0) throw IOException("Flusso interrotto")
-                    }
-                }
+            val size = app.contentResolver.openOutputStream(doc.uri, "w")!!.use { out ->
+                RangeDownload.run(
+                    http, res.url, out,
+                    check = { if (cancelId == item.videoId) throw Cancelled() },
+                    onPercent = { progress[item.videoId] = it; changed() },
+                )
             }
-            AppLog.i(TAG, "Scaricato: ${item.title} (${pos / 1024} KB)")
+            AppLog.i(TAG, "Scaricato: ${item.title} (${size / 1024} KB)")
             if (!webm) tagFile(doc.uri.toString(), item, g)
             val rel = (if (dir == root) "" else "${dir.name}/") + (doc.name ?: "$base.$ext")
             return Fetched(doc.uri.toString(), rel)

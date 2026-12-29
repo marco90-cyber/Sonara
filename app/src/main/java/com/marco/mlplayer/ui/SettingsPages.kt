@@ -1,35 +1,44 @@
 package com.marco.mlplayer.ui
 
+import android.net.Uri
+import android.text.format.DateUtils
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.material.icons.filled.Public
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.marco.mlplayer.data.Region
+import androidx.compose.ui.platform.LocalContext
 import com.marco.mlplayer.AppUpdate
 import com.marco.mlplayer.AppUpdateStatus
+import com.marco.mlplayer.data.Region
+import com.marco.mlplayer.yt.FavArtists
+import com.marco.mlplayer.yt.FavGenres
 import com.marco.mlplayer.yt.ImportRunner
-import com.marco.mlplayer.yt.YtCache
 import com.marco.mlplayer.yt.ImportScheduler
+import com.marco.mlplayer.yt.YtCache
 import com.marco.mltheme.MLChoiceRow
 import com.marco.mltheme.MLGroup
 import com.marco.mltheme.MLNavRow
@@ -90,7 +99,7 @@ fun SettingsHome(env: AppEnv) {
             ) { env.feedback.tapScreen(); YtCache.clear(); env.message = "Cache audio svuotata" }
         }
         MLGroup("Consigliati") {
-            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val ctx = LocalContext.current
             var picker by remember { mutableStateOf(false) }
             MLNavRow(
                 "Paese dei consigliati",
@@ -98,13 +107,13 @@ fun SettingsHome(env: AppEnv) {
                 icon = Icons.Filled.Public,
             ) { picker = true }
             if (picker) CountryPickerSheet(env) { picker = false }
-            val nGenres = com.marco.mlplayer.yt.FavGenres.parse(s.favGenres).size
+            val nGenres = FavGenres.parse(s.favGenres).size
             MLNavRow(
                 "Generi preferiti",
                 if (nGenres == 0) "Scegli i generi per una Home più adatta a te" else "$nGenres scelti",
                 icon = Icons.Filled.Category,
             ) { go(GenresScreen) }
-            val nArtists = com.marco.mlplayer.yt.FavArtists.parse(s.favArtists).size
+            val nArtists = FavArtists.parse(s.favArtists).size
             MLNavRow(
                 "Artisti preferiti",
                 if (nArtists == 0) "Scegli gli artisti che ami" else "$nArtists scelti",
@@ -121,7 +130,7 @@ fun SettingsHome(env: AppEnv) {
         MLGroup("Download") {
             MLNavRow(
                 "Cartella dei download",
-                s.downloadDir.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it).lastPathSegment?.substringAfterLast(':') }
+                s.downloadDir.takeIf { it.isNotBlank() }?.let { Uri.parse(it).lastPathSegment?.substringAfterLast(':') }
                     ?: "Non impostata: scegli dove salvare i brani offline",
                 icon = Icons.Filled.Download,
             ) { env.actions?.pickDownloadFolder() }
@@ -151,7 +160,7 @@ fun SettingsHome(env: AppEnv) {
             }
             MLNavRow(
                 "Aggiorna ora",
-                env.app.ytImports.lastCheck.takeIf { it > 0 }?.let { "Ultimo controllo: " + android.text.format.DateUtils.getRelativeTimeSpanString(it) }
+                env.app.ytImports.lastCheck.takeIf { it > 0 }?.let { "Ultimo controllo: " + DateUtils.getRelativeTimeSpanString(it) }
                     ?: "Nessuna playlist ancora controllata",
                 icon = Icons.Filled.Refresh,
             ) {
@@ -231,31 +240,31 @@ fun AppearancePage(env: AppEnv, onBack: (() -> Unit)?) {
 /** Esporta (crea un file e lo condivide) o importa (sceglie il file di un altro telefono): una sola voce nelle impostazioni. */
 @Composable
 internal fun TransferDialog(env: AppEnv, onDismiss: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
-        title = { androidx.compose.material3.Text("Esporta e importa") },
+        title = { Text("Esporta e importa") },
         text = {
-            androidx.compose.material3.Text(
+            Text(
                 "Il file contiene libreria, preferiti, gusti, playlist importate, sorgenti cambiate e impostazioni. " +
                     "I brani scaricati non ci sono: si ritrovano scegliendo la stessa cartella dei download.\n\n" +
                     "Con «A scelta» passi solo quello che vuoi: i preferiti, una playlist, i gusti… e decidi se tenere quello che hai già."
             )
         },
         confirmButton = {
-            androidx.compose.material3.TextButton(onClick = { onDismiss(); env.actions?.exportData() }) {
-                androidx.compose.material3.Text("Esporta")
+            TextButton(onClick = { onDismiss(); env.actions?.exportData() }) {
+                Text("Esporta")
             }
         },
         dismissButton = {
-            androidx.compose.foundation.layout.Row {
-                androidx.compose.material3.TextButton(onClick = { onDismiss(); env.actions?.importData() }) {
-                    androidx.compose.material3.Text("Importa")
+            Row {
+                TextButton(onClick = { onDismiss(); env.actions?.importData() }) {
+                    Text("Importa")
                 }
-                androidx.compose.material3.TextButton(onClick = { onDismiss(); env.actions?.exportSelected() }) {
-                    androidx.compose.material3.Text("Esporta a scelta")
+                TextButton(onClick = { onDismiss(); env.actions?.exportSelected() }) {
+                    Text("Esporta a scelta")
                 }
-                androidx.compose.material3.TextButton(onClick = { onDismiss(); env.actions?.importSelected() }) {
-                    androidx.compose.material3.Text("Importa a scelta")
+                TextButton(onClick = { onDismiss(); env.actions?.importSelected() }) {
+                    Text("Importa a scelta")
                 }
             }
         },

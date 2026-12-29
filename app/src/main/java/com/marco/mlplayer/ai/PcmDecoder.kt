@@ -6,6 +6,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import java.io.File
+import java.nio.ByteOrder
 
 /** Decodifica un file audio in PCM float mono a 16 kHz, il formato che serve a Whisper. */
 object PcmDecoder {
@@ -82,7 +83,7 @@ object PcmDecoder {
                         }
                         o >= 0 -> {
                             val buf = codec.getOutputBuffer(o)!!
-                            val sb = buf.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer()
+                            val sb = buf.order(ByteOrder.nativeOrder()).asShortBuffer()
                             val frames = info.size / 2 / ch
                             for (f in 0 until frames) {
                                 var s = 0f

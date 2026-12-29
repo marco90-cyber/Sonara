@@ -15,10 +15,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.marco.mlplayer.ui.eq.Ml
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -79,7 +82,7 @@ fun Knob(
 
         // traccia
         drawArc(
-            color = com.marco.mlplayer.ui.eq.Ml.chip, startAngle = START, sweepAngle = SWEEP, useCenter = false,
+            color = Ml.chip, startAngle = START, sweepAngle = SWEEP, useCenter = false,
             topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round)
         )
         // valore
@@ -87,8 +90,8 @@ fun Knob(
         if (frac > 0f) {
             // il colore dell'anello passa da verde acqua a giallo a rosso al crescere del valore
             val ringColor = if (frac < 0.5f)
-                androidx.compose.ui.graphics.lerp(Color(0xFF4DD6B0), Color(0xFFE6E35A), frac * 2f)
-            else androidx.compose.ui.graphics.lerp(Color(0xFFE6E35A), Color(0xFFFF5A5A), (frac - 0.5f) * 2f)
+                lerp(Color(0xFF4DD6B0), Color(0xFFE6E35A), frac * 2f)
+            else lerp(Color(0xFFE6E35A), Color(0xFFFF5A5A), (frac - 0.5f) * 2f)
             drawArc(
                 color = ringColor,
                 startAngle = START, sweepAngle = SWEEP * frac, useCenter = false,
@@ -98,7 +101,7 @@ fun Knob(
         // corpo
         val bodyR = w / 2f - stroke * 1.9f
         drawCircle(
-            color = com.marco.mlplayer.ui.eq.Ml.panel,
+            color = Ml.panel,
             radius = bodyR, center = center
         )
         // indicatore
@@ -106,7 +109,7 @@ fun Knob(
         val r1 = bodyR * 0.45f
         val r2 = bodyR * 0.82f
         drawCircle(
-            color = com.marco.mlplayer.ui.eq.Ml.dialog,
+            color = Ml.dialog,
             radius = bodyR * 0.72f, center = center
         )
         drawLine(
@@ -121,7 +124,7 @@ fun Knob(
 private const val MAGNET = 3
 
 /** Calamita sullo zero: vicino allo zero il valore si aggancia a [zero]. */
-private fun magnet(v: Int, zero: Int): Int = if (kotlin.math.abs(v - zero) <= MAGNET) zero else v
+private fun magnet(v: Int, zero: Int): Int = if (abs(v - zero) <= MAGNET) zero else v
 
 private const val START = 135f
 private const val SWEEP = 270f

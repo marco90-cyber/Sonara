@@ -4,29 +4,30 @@ import android.net.Uri
 import com.marco.mlplayer.data.Track
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.Net
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.localization.ContentCountry
+import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.search.SearchExtractor
-import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
-import org.json.JSONObject
-import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
 
 /**
  * Livello YouTube Music di Sonara: ricerca e stream audio tramite NewPipeExtractor
@@ -279,11 +280,12 @@ object Yt {
     fun prefetch(requested: String) {
         val videoId = YtOverrides.target(requested)
         val quality = currentQuality()
-        if (!YtOverrides.has(requested) && runCatching { YtDownloads.fileUri(videoId) }.getOrNull() != null) return
         if (cache[cacheKey(videoId, false, quality)]?.let { it.expiresAtMs - 90_000 > System.currentTimeMillis() } == true) return
         if (!prefetching.add(videoId)) return
         prefetchExec.execute {
             try {
+                // qui e non prima: controllare il file scaricato è lento e prefetch si chiama dal thread principale
+                if (!YtOverrides.has(requested) && YtDownloads.fileUri(videoId) != null) return@execute
                 resolve(videoId, quality = quality)
             } catch (e: Exception) {
                 AppLog.w(TAG, "Preparazione di $videoId non riuscita: ${e.message}")
@@ -348,24 +350,16 @@ object Yt {
         // con «Correzione brani» attiva ogni brano che entra in coda viene controllato in background
         AutoFix.consider(raw)
         val i = YtOverrides.apply(raw)
-        return trackOf(i)
+        return Track(
+            id = "yt_${i.videoId}",
+            uri = "yt:${i.videoId}",
+            title = i.title,
+            artist = i.artist,
+            album = "YouTube Music",
+            durationMs = i.durationSec * 1000,
+            coverUrl = i.cover,
+        )
     }
-
-    private fun trackOf(i: Item) = Track(
-        id = "yt_${i.videoId}",
-        uri = "yt:${i.videoId}",
-        title = i.title,
-        artist = i.artist,
-        album = "YouTube Music",
-        albumArtist = i.artist,
-        genre = "",
-        durationMs = i.durationSec * 1000,
-        trackNo = 0, discNo = 0, year = 0,
-        sampleRate = 0, bits = 0, bitrateKbps = 0,
-        ext = "", size = 0, modified = 0,
-        albumKey = "yt",
-        coverUrl = i.cover,
-    )
 
     private class OkDownloader(private val client: OkHttpClient) : Downloader() {
         override fun execute(request: Request): Response {
@@ -390,7 +384,7 @@ object Yt {
                 result = client.newCall(call).execute()
                 if (result.code == 429) {
                     result.close()
-                    throw org.schabi.newpipe.extractor.exceptions.ReCaptchaException("reCaptcha Challenge requested", request.url())
+                    throw ReCaptchaException("reCaptcha Challenge requested", request.url())
                 }
             }
             return result.use { r ->

@@ -2,12 +2,14 @@ package com.marco.mlplayer.yt
 
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.Net
+import com.marco.mlplayer.util.foldAccents
+import com.marco.mlplayer.util.objects
+import java.io.IOException
+import kotlin.math.abs
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.IOException
-import java.text.Normalizer
 
 /**
  * Importa playlist pubbliche da Spotify, Deezer e YouTube.
@@ -33,7 +35,7 @@ object PlaylistImport {
     /** Un brano come lo descrive il servizio di origine. */
     data class Raw(val title: String, val artist: String, val durationSec: Long)
 
-    class Meta(val name: String, val owner: String, val cover: String)
+    class Meta(val name: String, val cover: String)
 
     class Fetched(val meta: Meta, val tracks: List<Raw>)
 
@@ -43,7 +45,6 @@ object PlaylistImport {
     private val YOUTUBE = Regex("(?:music\\.)?youtube\\.com/.*[?&]list=([A-Za-z0-9_-]+)", RegexOption.IGNORE_CASE)
     private val SHORT_HOSTS = listOf("link.deezer.com", "deezer.page.link", "spotify.link", "spotify.app.link", "dzr.page.link")
     private val NEXT_DATA = Regex("<script id=\"__NEXT_DATA__\" type=\"application/json\">(.*?)</script>", RegexOption.DOT_MATCHES_ALL)
-    private val MARKS = Regex("\\p{M}+")
     private val BRACKETS = Regex("[(\\[].*?[)\\]]")
     private val AFTER_DASH = Regex("\\s-\\s.*$")
     private val NOT_ALNUM = Regex("[^a-z0-9]+")
@@ -101,10 +102,10 @@ object PlaylistImport {
     fun deezerArtistGenres(name: String): List<String>? {
         val q = "https://api.deezer.com/search/artist".toHttpUrl().newBuilder().addQueryParameter("q", name).addQueryParameter("limit", "5").build()
         val key = YtTaste.norm(name)
-        val artist = getJson(q.toString()).optJSONArray("data")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }
-            ?.firstOrNull { YtTaste.norm(it.optString("name")) == key } ?: return null
+        val artist = getJson(q.toString()).optJSONArray("data").objects()
+            .firstOrNull { YtTaste.norm(it.optString("name")) == key } ?: return null
         val albums = getJson("https://api.deezer.com/artist/${artist.optLong("id")}/albums?limit=25").optJSONArray("data") ?: return null
-        val ids = (0 until albums.length()).mapNotNull { albums.optJSONObject(it)?.optInt("genre_id", -1)?.takeIf { g -> g > 0 } }
+        val ids = albums.objects().mapNotNull { a -> a.optInt("genre_id", -1).takeIf { it > 0 } }
         if (ids.isEmpty()) return null
         val names = deezerGenreNames()
         return ids.mapNotNull { names[it] }.takeIf { it.isNotEmpty() }
@@ -126,10 +127,8 @@ object PlaylistImport {
         deezerEntries(getJson("https://api.deezer.com/chart/0/playlists?limit=$limit").optJSONArray("data"))
     }.onFailure { AppLog.w(TAG, "Classifica Deezer non riuscita: ${it.message}") }.getOrDefault(emptyList())
 
-    private fun deezerEntries(arr: JSONArray?): List<Yt.Entry> {
-        val data = arr ?: JSONArray()
-        return (0 until data.length()).mapNotNull { i ->
-            val o = data.getJSONObject(i)
+    private fun deezerEntries(arr: JSONArray?): List<Yt.Entry> =
+        arr.objects().mapNotNull { o ->
             val id = o.optLong("id").takeIf { it > 0 } ?: return@mapNotNull null
             val sub = listOfNotNull(
                 "Deezer",
@@ -138,7 +137,6 @@ object PlaylistImport {
             ).joinToString(" · ")
             Yt.Entry(Yt.Kind.Playlists, Ref(Source.Deezer, id.toString()).browseId, o.optString("title"), sub, o.optString("picture_medium"))
         }
-    }
 
     // ------------------------------------------------------------------ lettura dei servizi
 
@@ -168,7 +166,7 @@ object PlaylistImport {
             if (data.length() < 100) break
             index += 100
         }
-        val meta = Meta(head.optString("title", "Playlist Deezer"), head.optJSONObject("creator")?.optString("name").orEmpty(), head.optString("picture_big"))
+        val meta = Meta(head.optString("title", "Playlist Deezer"), head.optString("picture_big"))
         return Fetched(meta, out)
     }
 
@@ -187,7 +185,7 @@ object PlaylistImport {
         val entity = findEntity(root)
         val name = entity?.optString("name")?.takeIf { it.isNotBlank() } ?: entity?.optString("title")?.takeIf { it.isNotBlank() } ?: "Playlist Spotify"
         val cover = (findKey(root, "coverArt") as? JSONObject)?.optJSONArray("sources")?.optJSONObject(0)?.optString("url").orEmpty()
-        return Fetched(Meta(name, "", cover), out)
+        return Fetched(Meta(name, cover), out)
     }
 
     private fun findEntity(root: JSONObject): JSONObject? =
@@ -209,8 +207,7 @@ object PlaylistImport {
 
     /** Testo confrontabile: minuscolo, senza accenti e simboli; di [dropSuffix] toglie anche " - Remastered 2011" e simili. */
     fun norm(s: String, dropSuffix: Boolean = false): String {
-        var t = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
-        t = t.replace(BRACKETS, " ")
+        var t = s.foldAccents().replace(BRACKETS, " ")
         if (dropSuffix) t = t.replace(AFTER_DASH, "")
         return t.replace(NOT_ALNUM, " ").trim()
     }
@@ -228,7 +225,7 @@ object PlaylistImport {
         val first = raw.artist.split(ARTIST_SPLIT).map { norm(it) }.firstOrNull { it.isNotEmpty() }
         if (first != null && "${norm(c.artist)} $ct".contains(first)) s += 2
         if (raw.durationSec > 0 && c.durationSec > 0) {
-            val d = kotlin.math.abs(raw.durationSec - c.durationSec)
+            val d = abs(raw.durationSec - c.durationSec)
             s += when { d <= 5 -> 2; d <= 12 -> 1; d > 30 -> -2; else -> 0 }
         }
         return s
@@ -276,7 +273,7 @@ object PlaylistImport {
             val tracks = YtApi.playlistTracks("VL${ref.id}")
             if (tracks.isEmpty()) throw IOException("YouTube: playlist vuota o non leggibile")
             val m = Yt.playlistMeta(ref.id)
-            val meta = Meta(m?.first ?: "Playlist YouTube", "", m?.second.orEmpty().ifBlank { tracks.first().cover })
+            val meta = Meta(m?.first ?: "Playlist YouTube", m?.second.orEmpty().ifBlank { tracks.first().cover })
             progress(meta, tracks, tracks.size, tracks.size)
             return Imported(meta, tracks, tracks.size, emptyMap())
         }

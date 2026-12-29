@@ -15,14 +15,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -54,7 +55,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,11 +70,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,7 +82,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.marco.mlplayer.AppUpdateHost
 import com.marco.mlplayer.connect.Connect
+import com.marco.mlplayer.connect.Transfers
 import com.marco.mlplayer.data.rememberCover
+import com.marco.mlplayer.ui.eq.AutoEqScreen
 import kotlinx.coroutines.delay
 
 private fun Tab.icons(): Pair<ImageVector, ImageVector> = when (this) {
@@ -186,7 +189,7 @@ fun PlayerApp(env: AppEnv) {
                                 Overlay.Cover -> CoverPage(env)
                                 Overlay.Tags -> TagEditorPage(env)
                                 Overlay.Source -> SourcePage(env)
-                                Overlay.AutoEq -> com.marco.mlplayer.ui.eq.AutoEqScreen(env)
+                                Overlay.AutoEq -> AutoEqScreen(env)
                                 Overlay.Devices -> DevicesPage(env)
                                 Overlay.None -> {}
                             }
@@ -206,7 +209,7 @@ fun PlayerApp(env: AppEnv) {
                 if (env.showWelcome) WelcomeScreen(env)
 
                 // «scegli cosa passare» (esporta, importa, Connect)
-                com.marco.mlplayer.connect.Transfers.request?.let { TransferPicker(it) }
+                Transfers.request?.let { TransferPicker(it) }
 
                 // messaggi di Sonara Connect
                 LaunchedEffect(Connect.notice) {
@@ -222,7 +225,7 @@ fun PlayerApp(env: AppEnv) {
                     val act = env.messageAction
                     env.messageAction = null
                     val r = snack.showSnackbar(m, actionLabel = act?.first)
-                    if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) act?.second?.invoke()
+                    if (r == SnackbarResult.ActionPerformed) act?.second?.invoke()
                     if (env.message == m) env.message = null
                 }
                 SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (Connect.active != null || (env.tab != Tab.NowPlaying && env.engine.currentTrack != null)) 160.dp else 88.dp))

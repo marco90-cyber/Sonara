@@ -11,6 +11,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.marco.mlplayer.connect.Connect
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.yt.ImportRunner
 import com.marco.mlplayer.yt.ImportScheduler
@@ -87,13 +89,13 @@ private fun runReset(env: AppEnv, kind: ResetKind): String? {
         }
     }
     // ripartendo da zero la prossima sincronizzazione col PC unisce soltanto: lì non si cancella niente
-    if (dataKind) com.marco.mlplayer.connect.Connect.forgetSync()
+    if (dataKind) Connect.forgetSync()
     AppLog.i("Ripristino", kind.done)
     return kind.done
 }
 
 @Composable
-private fun ResetRow(env: AppEnv, k: ResetKind, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onAsk: (ResetKind) -> Unit) {
+private fun ResetRow(env: AppEnv, k: ResetKind, icon: ImageVector? = null, onAsk: (ResetKind) -> Unit) {
     MLNavRow(k.title, k.sub, icon = icon) { env.feedback.tapScreen(); onAsk(k) }
 }
 

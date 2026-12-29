@@ -1,5 +1,6 @@
 package com.marco.mlplayer.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
@@ -24,7 +25,6 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.ThumbUp
@@ -190,7 +191,7 @@ private fun NotificationsPage(env: AppEnv) {
 @Composable
 private fun FolderPage(env: AppEnv) {
     val dir = env.settings.downloadDir
-    val name = dir.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it).lastPathSegment?.substringAfterLast(':') }
+    val name = dir.takeIf { it.isNotBlank() }?.let { Uri.parse(it).lastPathSegment?.substringAfterLast(':') }
     WelcomePage(
         Icons.Filled.Folder, "Cartella dei download",
         "Scegli dove salvare i brani scaricati: si ascoltano anche senza internet.\n\n" +

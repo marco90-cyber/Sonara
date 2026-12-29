@@ -6,9 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.AsyncFileWriter
+import com.marco.mlplayer.util.objects
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 /**
  * «Cambia sorgente»: un brano con il nome giusto ma l'audio sbagliato (o con il videoclip al posto della traccia)
@@ -77,10 +78,8 @@ object YtOverrides {
     }
 
     private fun parse(a: JSONArray?): Map<String, Override> {
-        if (a == null) return emptyMap()
         val m = LinkedHashMap<String, Override>()
-        for (i in 0 until a.length()) {
-            val o = a.optJSONObject(i) ?: continue
+        for (o in a.objects()) {
             val orig = o.optJSONObject("orig")?.let { Yt.Item.fromJson(it) } ?: continue
             val target = o.optJSONObject("target")?.let { Yt.Item.fromJson(it) } ?: continue
             m[orig.videoId] = Override(orig, target, o.optBoolean("meta", false))
@@ -119,7 +118,7 @@ object YtOverrides {
     internal fun resetForTest() { map = emptyMap() }
 
     private fun save() {
-        writer?.write(exportJson()) { AppLog.e(TAG, "Salvataggio non riuscito", it) }
+        writer?.write({ AppLog.e(TAG, "Salvataggio non riuscito", it) }) { exportJson() }
         YtBackup.schedule()
     }
 }

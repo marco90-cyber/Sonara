@@ -8,14 +8,15 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.core.content.FileProvider
-import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONObject
 
 /**
  * Aggiornamenti in app dalle Release di GitHub (stesso motore in tutte le app di Marco).
@@ -38,8 +39,6 @@ object AppUpdate {
     private const val PREFS = "update_prefs"
     private const val KEY_SKIPPED = "skipped_code"
     private const val AUTHORITY_SUFFIX = ".files"
-    /** true se il numero di versione si ricava dal tag come x.y.z -> x*10000 + y*100 + z. */
-    private const val SEMVER_CODE = false
 
     class Release(
         val code: Long,
@@ -109,10 +108,6 @@ object AppUpdate {
     private fun tagToCode(tag: String): Long {
         val nums = Regex("\\d+").findAll(tag).map { it.value.toLong() }.toList()
         if (nums.isEmpty()) return 0
-        if (SEMVER_CODE) {
-            val p = nums + listOf(0L, 0L, 0L)
-            return p[0] * 10000 + p[1] * 100 + p[2]
-        }
         return nums.last()
     }
 
@@ -226,13 +221,7 @@ object AppUpdate {
     }
 
     fun cancel(ctx: Context) {
-        val r = when (val s = state) {
-            is State.Downloading -> s.release
-            is State.Paused -> s.release
-            is State.Failed -> s.release
-            is State.Ready -> s.release
-            else -> null
-        } ?: return
+        val r = releaseOf(state)?.takeIf { state !is State.Available } ?: return
         synchronized(lock) {
             cancelledRun = run.get()
             run.incrementAndGet()
@@ -244,7 +233,7 @@ object AppUpdate {
     }
 
     fun canInstall(ctx: Context): Boolean =
-        Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
+        ctx.packageManager.canRequestPackageInstalls()
 
     fun openInstallPermission(ctx: Context) {
         try {
@@ -443,7 +432,7 @@ object AppUpdate {
 
     // ------------------------------------------------------------ testo
 
-    fun mb(bytes: Long): String = String.format(java.util.Locale.ITALY, "%.1f MB", bytes / 1048576.0)
+    fun mb(bytes: Long): String = String.format(Locale.ITALY, "%.1f MB", bytes / 1048576.0)
 
     fun progressText(done: Long, total: Long, speed: Long = -1): String {
         val sb = StringBuilder()

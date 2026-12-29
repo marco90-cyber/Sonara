@@ -3,19 +3,18 @@ package com.marco.mlplayer.lyrics
 import android.util.Base64
 import android.util.Xml
 import com.marco.mlplayer.util.Http
-import org.json.JSONArray
-import org.json.JSONObject
-import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
 import java.io.StringReader
 import java.util.zip.InflaterInputStream
 import kotlin.math.abs
+import org.json.JSONArray
+import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
 
 /** Dati del brano usati per cercare il testo. */
 data class LyricsQuery(
     val title: String,
     val artist: String,
-    val album: String,
     val durationSec: Int,
     /** Solo testi della stessa versione (durata ±3 s): serve ad AutoMix, che usa i tempi. */
     val sameDuration: Boolean = false,
@@ -108,18 +107,13 @@ internal object Providers {
     fun lrclib(q: LyricsQuery): Lyrics? {
         val title = cleanTitle(q.title)
         val artist = cleanArtist(q.artist)
-        val attempts = listOf(
-            Triple(q.title, q.artist, q.album),
-            Triple(q.title, q.artist, null),
-            Triple(title, artist, null),
-        ).distinct()
-        for ((t, a, al) in attempts) {
-            for (d in listOf(q.durationSec.takeIf { it > 0 }, null.takeUnless { q.sameDuration }).distinct()) {
+        for ((t, a) in listOf(q.title to q.artist, title to artist).distinct()) {
+            for (d in listOf(q.durationSec.takeIf { it > 0 }, null).distinct()) {
                 if (d == null && q.sameDuration) continue
                 val body = Http.get(
                     Http.url(
                         "https://lrclib.net/api/get",
-                        "track_name" to t, "artist_name" to a, "album_name" to al, "duration" to d?.toString()
+                        "track_name" to t, "artist_name" to a, "duration" to d?.toString()
                     )
                 ) ?: continue
                 lrclibRecord(JSONObject(body))?.let { return it }
@@ -148,7 +142,7 @@ internal object Providers {
         val variants = listOf(q.title to q.artist, cleanTitle(q.title) to cleanArtist(q.artist)).distinct()
         for ((t, a) in variants) for (base in endpoints) {
             val res = Http.request(
-                Http.url(base, "s" to t, "a" to a, "d" to q.durationSec.takeIf { it > 0 }?.toString(), "al" to q.album)
+                Http.url(base, "s" to t, "a" to a, "d" to q.durationSec.takeIf { it > 0 }?.toString())
             ) ?: continue
             if (res.code == 401) break   // il brano non è nella cache pubblica: inutile provare gli altri indirizzi
             if (!res.ok) continue
@@ -166,8 +160,7 @@ internal object Providers {
         return runCatching {
             val o = JSONObject(t)
             for (k in listOf("ttml", "lyrics", "lrc", "syncedLyrics", "data")) {
-                val v = o.opt(k)
-                when (v) {
+                when (val v = o.opt(k)) {
                     is String -> if (v.isNotBlank()) return v
                     is JSONObject -> for (k2 in listOf("ttml", "lyrics", "lrc")) {
                         val v2 = v.optString(k2)
@@ -254,7 +247,7 @@ internal object Providers {
         val body = Http.get(
             Http.url(
                 "https://unison.boidu.dev/lyrics",
-                "song" to q.title, "artist" to q.artist, "album" to q.album,
+                "song" to q.title, "artist" to q.artist,
                 "duration" to q.durationSec.takeIf { it > 0 }?.toString(),
             )
         ) ?: return null
@@ -264,7 +257,6 @@ internal object Providers {
         val text = d.optString("lyrics").takeIf { it.isNotBlank() } ?: return null
         return when {
             d.optString("format").equals("ttml", true) -> Ttml.parse(text, "Unison")
-            d.optString("syncType").equals("plain", true) -> Lrc.parse(text, "Unison")
             else -> Lrc.parse(text, "Unison")
         }
     }

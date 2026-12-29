@@ -1,15 +1,14 @@
 package com.marco.mlplayer.tags
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import com.marco.mlplayer.util.Http
+import com.marco.mlplayer.util.interleave
+import com.marco.mlplayer.util.shrinkToJpeg
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 
 /** Una copertina trovata su internet. */
 data class CoverResult(
@@ -35,10 +34,7 @@ object CoverSearch {
             async(Dispatchers.IO) { withTimeoutOrNull(12_000) { runCatching { musicBrainz(q) }.getOrNull() } },
         ).awaitAll().map { it.orEmpty() }
         // alternate le fonti, così i primi risultati vengono da tutte
-        val out = ArrayList<CoverResult>()
-        val max = parts.maxOfOrNull { it.size } ?: 0
-        for (i in 0 until max) for (p in parts) p.getOrNull(i)?.let { r -> if (out.none { it.full == r.full }) out += r }
-        out
+        interleave(parts).distinctBy { it.full }
     }
 
     private fun itunes(q: String): List<CoverResult> {
@@ -88,19 +84,5 @@ object CoverSearch {
     }
 
     /** Immagine pronta per il file: JPEG, lato lungo al massimo 1200 px. */
-    fun toJpeg(bytes: ByteArray, maxPx: Int = 1200): ByteArray? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= maxPx && bounds.outHeight / (sample * 2) >= maxPx) sample *= 2
-        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        val scaled = if (bmp.width > maxPx || bmp.height > maxPx) {
-            val r = maxPx.toFloat() / maxOf(bmp.width, bmp.height)
-            Bitmap.createScaledBitmap(bmp, (bmp.width * r).toInt().coerceAtLeast(1), (bmp.height * r).toInt().coerceAtLeast(1), true)
-        } else bmp
-        val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 92, out)
-        return out.toByteArray()
-    }
+    fun toJpeg(bytes: ByteArray): ByteArray? = shrinkToJpeg(bytes, 1200, 92)
 }

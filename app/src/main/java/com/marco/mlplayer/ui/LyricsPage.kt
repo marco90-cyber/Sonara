@@ -1,11 +1,14 @@
 package com.marco.mlplayer.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,7 +35,6 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.outlined.LightMode as LightModeOutlined
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Refresh
@@ -46,6 +48,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,28 +86,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.media3.common.util.UnstableApi
 import com.marco.mlplayer.ai.LyricsAi
 import com.marco.mlplayer.data.Track
 import com.marco.mlplayer.lyrics.LLine
 import com.marco.mlplayer.lyrics.LyricsProvider
 import com.marco.mlplayer.lyrics.LyricsStore
 import com.marco.mlplayer.lyrics.SourceState
-import android.widget.Toast
 import com.marco.mltheme.MLGroup
 import com.marco.mltheme.MLNavRow
 import com.marco.mltheme.MLSwitchRow
+import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.Locale
+import androidx.compose.material.icons.outlined.LightMode as LightModeOutlined
 
 /** Nome della lingua del telefono, per "Traduci in italiano". */
 private fun languageName(): String = Locale.getDefault().getDisplayLanguage(Locale.getDefault()).lowercase()
 
 private fun fmtOffset(ms: Int): String =
-    (if (ms > 0) "+" else if (ms < 0) "−" else "") + String.format(Locale.ITALY, "%.1f s", kotlin.math.abs(ms) / 1000f)
+    (if (ms > 0) "+" else if (ms < 0) "−" else "") + String.format(Locale.ITALY, "%.1f s", abs(ms) / 1000f)
 
 /** Pagina Testo: testo sincronizzato che scorre con la musica, oppure testo semplice. */
-@OptIn(ExperimentalMaterial3Api::class, androidx.media3.common.util.UnstableApi::class)
+@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
 fun LyricsPage(env: AppEnv) {
     val e = env.engine
@@ -384,7 +389,7 @@ private fun SyncedLyrics(env: AppEnv, t: Track, lines: List<LLine>, compact: Boo
         ) {
             itemsIndexed(lines) { i, line ->
                 val active = i == current
-                val dist = if (current < 0) i else kotlin.math.abs(i - current)
+                val dist = if (current < 0) i else abs(i - current)
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -442,7 +447,7 @@ private fun PlainLyrics(env: AppEnv, lines: List<LLine>) {
 
 // ---------------------------------------------------------------- opzioni
 
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun LyricsOptionsSheet(
     env: AppEnv, t: Track,
@@ -478,9 +483,9 @@ private fun LyricsOptionsSheet(
                 Column(Modifier.fillMaxWidth().background(cs.surfaceContainer).padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text("Animazione del testo", style = MaterialTheme.typography.bodyLarge)
                     Text("Si vede con i testi sincronizzati parola per parola", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         LYRIC_STYLES.forEachIndexed { i, name ->
-                            androidx.compose.material3.FilterChip(
+                            FilterChip(
                                 selected = s.lyricsStyle == i,
                                 onClick = { env.feedback.tapScreen(); s.lyricsStyle = i },
                                 label = { Text(name) },
@@ -574,10 +579,10 @@ private fun LyricsSourcesSheet(env: AppEnv, t: Track, onDismiss: () -> Unit) {
             SourceRow("Automatica", "Prima il testo sincronizzato a parole, poi a righe, poi quello semplice", store.chosen == LyricsStore.AUTO, "Auto") {
                 scope.launch { store.choose(t, LyricsStore.AUTO) }
             }
-            for (local in listOf(LyricsStore.SRC_FILE, LyricsStore.SRC_LRC)) {
-                val st = store.sources[local] as? SourceState.Found ?: continue
-                SourceRow(local, if (local == LyricsStore.SRC_FILE) "Testo salvato dentro il brano" else "File .lrc nella cartella del brano",
-                    store.chosen == local, st.lyrics.kind.label) { scope.launch { store.choose(t, local) } }
+            (store.sources[LyricsStore.SRC_FILE] as? SourceState.Found)?.let { st ->
+                SourceRow(LyricsStore.SRC_FILE, "Testo salvato dentro il brano", store.chosen == LyricsStore.SRC_FILE, st.lyrics.kind.label) {
+                    scope.launch { store.choose(t, LyricsStore.SRC_FILE) }
+                }
             }
             for (p in LyricsProvider.entries.sortedBy { it.experimental }) {
                 if (p.experimental && p == LyricsProvider.entries.first { it.experimental }) Text(
@@ -606,7 +611,7 @@ private fun SourceRow(title: String, sub: String, selected: Boolean, status: Str
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) cs.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+            .background(if (selected) cs.secondaryContainer else Color.Transparent)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -656,7 +661,7 @@ private fun OffsetPanel(env: AppEnv, t: Track, modifier: Modifier = Modifier, on
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 4.dp),
                     ) {
-                        Text((if (d > 0) "+" else "−") + String.format(Locale.ITALY, "%.1f", kotlin.math.abs(d) / 1000f))
+                        Text((if (d > 0) "+" else "−") + String.format(Locale.ITALY, "%.1f", abs(d) / 1000f))
                     }
                 }
             }

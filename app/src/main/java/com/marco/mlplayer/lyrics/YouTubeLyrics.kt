@@ -3,9 +3,10 @@ package com.marco.mlplayer.lyrics
 import android.util.Base64
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.Http
+import com.marco.mlplayer.util.Net
+import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.abs
 
 /**
  * Fonti sperimentali da YouTube (come in LastWave, GPL-3.0): la scheda "Testo" di YouTube Music
@@ -16,7 +17,6 @@ internal object YouTubeLyrics {
     private const val ORIGIN = "https://music.youtube.com"
     private val NOT_ALNUM = Regex("[^\\p{L}\\p{N}]")
     private const val API = "$ORIGIN/youtubei/v1"
-    private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
     private const val CONSENT = "CONSENT=YES+cb.20210328-17-p0.en+FX+100; SOCS=CAISEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg"
     private const val FALLBACK_KEY = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"
     private const val FALLBACK_VERSION = "1.20260707.12.00"
@@ -30,7 +30,7 @@ internal object YouTubeLyrics {
 
     private fun config(): Config {
         config?.let { return it }
-        val html = Http.request("$ORIGIN/", ua = UA, accept = "text/html", headers = mapOf("Cookie" to CONSENT))?.takeIf { it.ok }?.text.orEmpty()
+        val html = Http.request("$ORIGIN/", ua = Net.BROWSER_UA, accept = "text/html", headers = mapOf("Cookie" to CONSENT))?.takeIf { it.ok }?.text.orEmpty()
         fun find(k: String) = Regex("\"$k\"\\s*:\\s*\"([^\"]+)\"").find(html)?.groupValues?.get(1)
         return Config(find("INNERTUBE_API_KEY") ?: FALLBACK_KEY, find("INNERTUBE_CONTEXT_CLIENT_VERSION") ?: FALLBACK_VERSION, find("VISITOR_DATA"))
             .also { config = it }
@@ -54,7 +54,7 @@ internal object YouTubeLyrics {
             c.visitor?.let { put("X-Goog-Visitor-Id", it) }
         }
         val res = Http.request(
-            "$API/$endpoint?key=${c.key}&prettyPrint=false", ua = UA, post = body.toString(),
+            "$API/$endpoint?key=${c.key}&prettyPrint=false", ua = Net.BROWSER_UA, post = body.toString(),
             headers = headers, contentType = "application/json"
         ) ?: return null
         if (!res.ok) {

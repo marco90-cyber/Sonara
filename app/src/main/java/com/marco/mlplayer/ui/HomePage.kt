@@ -1,11 +1,13 @@
 package com.marco.mlplayer.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,38 +30,45 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.marco.mlplayer.util.AppLog
-import com.marco.mlplayer.yt.Featured
-import com.marco.mlplayer.yt.FavGenres
+import com.marco.mlplayer.util.interleave
 import com.marco.mlplayer.yt.FavArtists
+import com.marco.mlplayer.yt.FavGenres
+import com.marco.mlplayer.yt.Featured
+import com.marco.mlplayer.yt.TrackFilter
 import com.marco.mlplayer.yt.Yt
 import com.marco.mlplayer.yt.YtApi
 import com.marco.mlplayer.yt.YtFeed
 import com.marco.mlplayer.yt.YtGenres
 import com.marco.mlplayer.yt.YtTaste
+import java.util.Random
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -148,7 +157,7 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
     }
     fun loadGenres() {
         val st = env.app.ytStore
-        val prof = YtTaste.profile(st.plays, st.history, st.favorites, st.skips, st.dislikes)
+        val prof = st.tasteProfile()
         val scores = YtTaste.genreScores(prof) { YtGenres.genreOf(it, st) }
         // i generi scelti da te, tranne quelli col punteggio negativo; in più i 2 con più punti che non hai scelto (almeno 3)
         val picked = FavGenres.parse(env.settings.favGenres).filter { (scores[it.id] ?: 0.0) >= 0.0 }
@@ -159,7 +168,7 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
         // pochi ascolti: i generi guidano la Home (fino a 6 scaffali); con più ascolti ne bastano 2. In cima quelli con più punti, a pari punti a rotazione ogni giorno
         val n = if (st.plays.size < 15) 6 else 2
         val day = System.currentTimeMillis() / 86_400_000L
-        val use = all.shuffled(java.util.Random(day)).sortedByDescending { scores[it.id] ?: 0.0 }.take(n)
+        val use = all.shuffled(Random(day)).sortedByDescending { scores[it.id] ?: 0.0 }.take(n)
         val key = use.joinToString(",") { it.id }
         if (key == HomeUi.genreKey && System.currentTimeMillis() - HomeUi.genreAt < 6 * 3600_000L) return
         HomeUi.genreKey = key
@@ -183,7 +192,7 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
         if (HomeUi.personalLoading) return
         if (!force && System.currentTimeMillis() - HomeUi.personalAt < 6 * 3600_000L) return
         val st = env.app.ytStore
-        val prof = YtTaste.profile(st.plays, st.history, st.favorites, st.skips, st.dislikes)
+        val prof = st.tasteProfile()
         val bad = prof.bad
         val w = prof.weights.filterValues { !bad(it.first) }
         if (w.isEmpty()) return
@@ -263,9 +272,9 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
         val key = "$day|${env.settings.favGenres}|${env.settings.favArtists}|${HomeUi.radios.sumOf { it.size }}|${st.tasteVersion}"
         if (key == HomeUi.mixKey || HomeUi.mixLoading) return
         HomeUi.mixLoading = true
-        val bad = YtTaste.profile(st.plays, st.history, st.favorites, st.skips, st.dislikes).bad
-        val genres = FavGenres.parse(env.settings.favGenres).shuffled(java.util.Random(day)).take(3)
-        val artists = FavArtists.parse(env.settings.favArtists).shuffled(java.util.Random(day)).take(4)
+        val bad = st.tasteProfile().bad
+        val genres = FavGenres.parse(env.settings.favGenres).shuffled(Random(day)).take(3)
+        val artists = FavArtists.parse(env.settings.favArtists).shuffled(Random(day)).take(4)
         val radios = HomeUi.radios
         env.app.appScope.launch {
             // (nome, brani): il nome serve a descrivere ogni mix
@@ -273,7 +282,7 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
                 val l = ArrayList<Pair<String, List<Yt.Item>>>()
                 for (r in radios) {
                     val label = r.firstOrNull()?.artist?.let { YtTaste.artistNames(it).firstOrNull() ?: it }.orEmpty()
-                    l.add(label to r.shuffled(java.util.Random(day)).take(20))
+                    l.add(label to r.shuffled(Random(day)).take(20))
                 }
                 for (a in artists) runCatching { YtApi.artist(a.browseId).tracks.take(15) }.onSuccess { l.add(a.title to it) }
                     .onFailure { AppLog.w("HomeFeed", "Mix: «${a.title}» non riuscito: ${it.message}") }
@@ -281,12 +290,8 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
                     .onFailure { AppLog.w("HomeFeed", "Mix: «${g.label}» non riuscito: ${it.message}") }
                 l.filter { it.second.isNotEmpty() }
             }
-            fun blend(ps: List<Pair<String, List<Yt.Item>>>, max: Int): List<Yt.Item> {
-                val seen = HashSet<String>()
-                val out = ArrayList<Yt.Item>()
-                for (i in 0 until (ps.maxOfOrNull { it.second.size } ?: 0)) for (p in ps) p.second.getOrNull(i)?.let { if (!bad(it) && seen.add(it.videoId)) out.add(it) }
-                return out.take(max)
-            }
+            fun blend(ps: List<Pair<String, List<Yt.Item>>>, max: Int): List<Yt.Item> =
+                interleave(ps.map { it.second }).filter { !bad(it) }.distinctBy { it.videoId }.take(max)
             val out = blend(pools, 40)
             HomeUi.mix = out
             // più mix al giorno: i gruppi di brani vanno a turno nei mix, così ognuno ha artisti e generi suoi
@@ -315,7 +320,7 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
         if (key == HomeUi.weeklyKey) return
         HomeUi.weeklyLoading = true
         val st = env.app.ytStore
-        val prof = YtTaste.profile(st.plays, st.history, st.favorites, st.skips, st.dislikes)
+        val prof = st.tasteProfile()
         val known = prof.weights.keys + st.history.map { it.videoId } + st.dislikes.map { it.videoId }
         val similar = HomeUi.personal.firstOrNull { it.title == "Artisti simili" }?.cards?.mapNotNull { it.entry }.orEmpty().take(4)
         env.app.appScope.launch {
@@ -326,12 +331,8 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
                     .onSuccess { l.add(it) }.onFailure { AppLog.w("HomeFeed", "Settimanale: «${a.title}» non riuscito: ${it.message}") }
                 l
             }
-            val rnd = java.util.Random(week)
-            val seen = HashSet<String>()
-            val out = ArrayList<Yt.Item>()
-            val shuffled = pools.map { it.shuffled(rnd) }
-            for (i in 0 until (shuffled.maxOfOrNull { it.size } ?: 0)) for (p in shuffled) p.getOrNull(i)?.let { if (!prof.bad(it) && seen.add(it.videoId)) out.add(it) }
-            val tracks = out.take(30)
+            val rnd = Random(week)
+            val tracks = interleave(pools.map { it.shuffled(rnd) }).filter { !prof.bad(it) }.distinctBy { it.videoId }.take(30)
             HomeUi.weekly = if (tracks.isEmpty()) null else ForYouMix("Scopri settimanale", "${tracks.size} brani nuovi, cambia ogni settimana", tracks)
             HomeUi.weeklyLoading = false
             if (tracks.isNotEmpty()) HomeUi.weeklyKey = key
@@ -341,8 +342,7 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
     /** «Novità per te»: tra le nuove uscite di YouTube Music, quelle dei tuoi artisti e degli artisti simili. */
     fun loadReleases() {
         if (System.currentTimeMillis() - HomeUi.releasesAt < 6 * 3600_000L) return
-        val st = env.app.ytStore
-        val prof = YtTaste.profile(st.plays, st.history, st.favorites, st.skips, st.dislikes)
+        val prof = env.app.ytStore.tasteProfile()
         val mine = YtTaste.topArtists(prof.weights, 15).map { it.first } +
             FavArtists.parse(env.settings.favArtists).map { it.title } +
             HomeUi.personal.flatMap { sh -> if (sh.title == "Artisti simili") sh.cards.mapNotNull { it.entry?.title } else emptyList() }
@@ -388,9 +388,9 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
         load(); loadPersonal(true); loadGenres(); loadMix(); loadWeekly(); loadReleases(); loadExplore()
     }
     if (refreshing) LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(800)
+        delay(800)
         var waited = 0
-        while (waited < 12_000 && (HomeUi.loading || HomeUi.personalLoading || HomeUi.mixLoading)) { kotlinx.coroutines.delay(300); waited += 300 }
+        while (waited < 12_000 && (HomeUi.loading || HomeUi.personalLoading || HomeUi.mixLoading)) { delay(300); waited += 300 }
         refreshing = false
     }
 
@@ -413,10 +413,10 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
 
     val shelves = HomeUi.shelves
     val imported = env.app.ytImports.all
-    val recent = com.marco.mlplayer.yt.TrackFilter.limit(env.app.ytStore.history).take(15)
+    val recent = TrackFilter.limit(env.app.ytStore.history).take(15)
     val past = env.app.ytStore.searches.take(8)
     val forgotten = remember(env.app.ytStore.favorites, env.app.ytStore.plays) {
-        YtTaste.forgottenFavorites(com.marco.mlplayer.yt.TrackFilter.limit(env.app.ytStore.favorites), env.app.ytStore.plays, 15)
+        YtTaste.forgottenFavorites(TrackFilter.limit(env.app.ytStore.favorites), env.app.ytStore.plays, 15)
     }
     when {
         shelves == null && HomeUi.loading && recent.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -427,15 +427,15 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
             Button(onClick = { load() }) { Text("Riprova") }
         }
         else -> PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshAll() }, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             if (past.isNotEmpty()) item(key = "ricerche") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                     items(past) { q -> Pill(q, false, Icons.Filled.History) { search(q) } }
                 }
             }
             item(key = "chips") {
                 val picked = FavGenres.parse(env.settings.favGenres)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                     item(key = "home-pill") { Pill("Home", HomeUi.activeGenre == null, Icons.Filled.Home) { pickGenre(null) } }
                     items(picked, key = { it.id }) { g ->
                         Pill(g.label, HomeUi.activeGenre == g, null) { pickGenre(if (HomeUi.activeGenre == g) null else g) }
@@ -478,8 +478,8 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
             }
             if (HomeUi.genres.isNotEmpty()) item(key = "generi") {
                 Column(Modifier.padding(top = 12.dp)) {
-                    Text("Generi e atmosfere", style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) {
+                    Text("Generi e atmosfere", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
                         items(HomeUi.genres, key = { it.browseId }) { g -> Pill(g.title, false, null) { open(g) } }
                     }
                 }
@@ -501,9 +501,9 @@ private fun HomeContent(env: AppEnv, open: (Yt.Entry) -> Unit, search: (String) 
 /** Etichetta tonda senza bordo: sfondo tenue, o colorato se selezionata. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Pill(text: String, selected: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector?, onClick: () -> Unit) {
+private fun Pill(text: String, selected: Boolean, icon: ImageVector?, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    androidx.compose.foundation.layout.Row(
+    Row(
         Modifier.clip(RoundedCornerShape(50)).background(if (selected) cs.primary else cs.surfaceVariant.copy(alpha = 0.6f))
             .combinedClickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -519,9 +519,9 @@ private fun Pill(text: String, selected: Boolean, icon: androidx.compose.ui.grap
 internal fun ShelfRow(title: String, cards: List<YtApi.Card>, env: AppEnv, onOpen: (Yt.Entry) -> Unit, onLongPress: ((Yt.Entry) -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.padding(top = 12.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(cards, key = { (it.song?.videoId ?: it.entry?.browseId.orEmpty()) + it.title }) { c ->
                 val artist = c.entry?.kind == Yt.Kind.Artists
                 Column(
@@ -544,9 +544,9 @@ internal fun ShelfRow(title: String, cards: List<YtApi.Card>, env: AppEnv, onOpe
                         )
                         if (c.thumb.isNotBlank()) AsyncImage(c.thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         if (!artist) Box(
-                            Modifier.align(Alignment.BottomEnd).padding(8.dp).size(32.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)),
+                            Modifier.align(Alignment.BottomEnd).padding(8.dp).size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Filled.PlayArrow, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(20.dp)) }
+                        ) { Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(c.title, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -2,14 +2,14 @@ package com.marco.mlplayer.audio
 
 import android.content.Context
 import com.marco.mlplayer.util.AppLog
-import org.json.JSONArray
-import org.json.JSONObject
+import com.marco.mlplayer.util.Http
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
+import java.io.IOException
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.zip.GZIPInputStream
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Profili AutoEQ (https://github.com/jaakkopasanen/AutoEq, licenza MIT).
@@ -98,18 +98,15 @@ object AutoEqDb {
         val n = name.trim().take(40)
         if (n.isEmpty()) return
         val keep = custom(ctx).filter { !it.name.equals(n, true) }
-        val a = JSONArray()
-        (keep + Entry(n, "", "", s.peqPreamp, s.peq, custom = true)).forEach { e ->
-            a.put(JSONObject().put("name", e.name).put("pre", e.preampDb.toDouble()).put("peq", PeqBand.toJson(e.bands ?: emptyList())))
-        }
-        prefs(ctx).edit().putString(CUSTOM_KEY, a.toString()).apply()
+        writeCustom(ctx, keep + Entry(n, "", "", s.peqPreamp, s.peq, custom = true))
     }
 
-    fun deleteCustom(ctx: Context, name: String) {
-        val a = JSONArray()
-        custom(ctx).filter { it.name != name }.forEach { e ->
-            a.put(JSONObject().put("name", e.name).put("pre", e.preampDb.toDouble()).put("peq", PeqBand.toJson(e.bands ?: emptyList())))
-        }
+    fun deleteCustom(ctx: Context, name: String) = writeCustom(ctx, custom(ctx).filter { it.name != name })
+
+    private fun writeCustom(ctx: Context, list: List<Entry>) {
+        val a = JSONArray(list.map { e ->
+            JSONObject().put("name", e.name).put("pre", e.preampDb.toDouble()).put("peq", PeqBand.toJson(e.bands ?: emptyList()))
+        })
         prefs(ctx).edit().putString(CUSTOM_KEY, a.toString()).apply()
     }
 
@@ -151,14 +148,7 @@ object AutoEqDb {
         return e.copy(preampDb = p.preampDb, bands = p.bands)
     }
 
-    private fun get(url: String): String {
-        val c = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000; readTimeout = 30000
-            setRequestProperty("User-Agent", "MLEqualizer (Android)")
-        }
-        try {
-            if (c.responseCode !in 200..299) throw IllegalStateException("HTTP ${c.responseCode}")
-            return c.inputStream.bufferedReader().use { it.readText() }
-        } finally { c.disconnect() }
-    }
+    /** Scarica un file di testo dal repo di AutoEQ. */
+    internal fun get(url: String): String =
+        Http.request(url, accept = "*/*", timeoutMs = 30_000)?.takeIf { it.ok }?.text ?: throw IOException("File non scaricato")
 }

@@ -3,6 +3,7 @@
 package com.marco.mlplayer.automix.engine
 
 import com.marco.mlplayer.automix.analysis.AcousticSignature
+import com.marco.mlplayer.automix.analysis.VocalSpan
 import com.marco.mlplayer.automix.api.MixShape
 
 /**
@@ -35,7 +36,7 @@ internal class VocalCheck(
         ): VocalCheck {
             val outLines = outgoing?.vocals
             val inLines = incoming?.vocals
-            fun singing(lines: List<com.marco.mlplayer.automix.analysis.VocalSpan>?, ms: Double) =
+            fun singing(lines: List<VocalSpan>?, ms: Double) =
                 lines?.any { it.startMs <= ms && ms < it.endMs } == true
             var clash = 0.0
             var outHalfMs: Double? = null

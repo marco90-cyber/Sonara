@@ -55,13 +55,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marco.mlplayer.audio.Analyzer
 import com.marco.mlplayer.audio.Fft
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -73,6 +70,10 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 private const val FLOOR = -90f
 private const val NB = 31
@@ -607,7 +608,7 @@ private fun SensCard(env: AppEnv) {
                 String.format(Locale.ITALY, "%+d dB", s.analyzerSens).replace("-", "−"),
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.width(56.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                textAlign = TextAlign.Center,
             )
             FilledTonalIconButton(onClick = {
                 env.feedback.tapScreen(); s.analyzerSens = (s.analyzerSens + 3).coerceAtMost(24)

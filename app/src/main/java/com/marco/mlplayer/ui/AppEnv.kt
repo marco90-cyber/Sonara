@@ -2,14 +2,25 @@ package com.marco.mlplayer.ui
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.marco.mlplayer.MLPlayerApp
+import com.marco.mlplayer.audio.DspPreview
 import com.marco.mlplayer.connect.Connect
+import com.marco.mlplayer.data.Region
 import com.marco.mlplayer.data.Track
+import com.marco.mlplayer.lyrics.LyricsStore
+import com.marco.mlplayer.tags.WriteResult
 import com.marco.mlplayer.util.AppLog
+import com.marco.mlplayer.util.interleave
+import com.marco.mlplayer.yt.Yt
+import com.marco.mlplayer.yt.YtApi
+import com.marco.mlplayer.yt.YtDownloads
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Pagine a tutto schermo sopra alle sezioni (si chiudono con la freccia o il tasto indietro). */
 enum class Overlay { None, Log, Analyzer, Lyrics, Cover, Tags, Source, AutoEq, Devices }
@@ -118,7 +129,7 @@ class AppEnv(val app: MLPlayerApp) {
     val feedback get() = app.feedback
 
     /** Curva calcolata dal motore nativo per l'equalizzatore. */
-    val preview by lazy { com.marco.mlplayer.audio.DspPreview() }
+    val preview by lazy { DspPreview() }
 
     var actions: Actions? = null
 
@@ -126,14 +137,14 @@ class AppEnv(val app: MLPlayerApp) {
     var showWelcome by mutableStateOf(!app.settings.onboardingDone)
 
     /** Sale a ogni risposta ai permessi o ritorno nell'app, così le schermate ricontrollano lo stato. */
-    var permissionTick by androidx.compose.runtime.mutableIntStateOf(0)
+    var permissionTick by mutableIntStateOf(0)
 
     /** Cambia il paese dei consigliati ("" = automatico) e rifà la Home. */
     fun setRegion(code: String) {
         settings.region = code
         app.applyRegion()
         resetHomeFeed()
-        message = "Consigliati per: " + com.marco.mlplayer.data.Region.name(com.marco.mlplayer.data.Region.effective(code, app))
+        message = "Consigliati per: " + Region.name(Region.effective(code, app))
     }
 
     var tab by mutableStateOf(Tab.Home)
@@ -144,7 +155,7 @@ class AppEnv(val app: MLPlayerApp) {
     var showQueue by mutableStateOf(false)
 
     /** Brani di cui si sta controllando la durata («Controlla durate»); null = foglio chiuso. */
-    var durationCheck by mutableStateOf<List<com.marco.mlplayer.yt.Yt.Item>?>(null)
+    var durationCheck by mutableStateOf<List<Yt.Item>?>(null)
 
     /** Menu ⋮ del brano (Testo, Copertina, Modifica tag). */
     var showTrackMenu by mutableStateOf(false)
@@ -157,12 +168,12 @@ class AppEnv(val app: MLPlayerApp) {
     /** Messaggio breve in basso (Snackbar). */
     var message by mutableStateOf<String?>(null)
     /** Brano da aggiungere a una playlist tua (apre la finestra di scelta). */
-    var addToPlaylistItem by mutableStateOf<com.marco.mlplayer.yt.Yt.Item?>(null)
+    var addToPlaylistItem by mutableStateOf<Yt.Item?>(null)
     /** Azione del messaggio (es. «Annulla»): etichetta e cosa fare; si imposta prima di [message]. */
     var messageAction by mutableStateOf<Pair<String, () -> Unit>?>(null)
 
     /** Testi dei brani (cache, file, fonti online). */
-    val lyrics by lazy { com.marco.mlplayer.lyrics.LyricsStore(app, app.settings) }
+    val lyrics by lazy { LyricsStore(app, app.settings) }
 
     /** Cosa rifare quando l'utente concede il permesso di scrittura. */
     private var afterWriteGrant: (() -> Unit)? = null
@@ -191,7 +202,7 @@ class AppEnv(val app: MLPlayerApp) {
      * Se manca il permesso chiede la cartella e, una volta concesso, ricomincia da capo.
      */
     fun writeFiles(
-        tracks: List<Track>, what: String, op: (Track) -> com.marco.mlplayer.tags.WriteResult,
+        tracks: List<Track>, what: String, op: (Track) -> WriteResult,
         done: () -> Unit = {}, askAccess: Boolean = true,
     ) {
         app.appScope.launch {
@@ -199,10 +210,10 @@ class AppEnv(val app: MLPlayerApp) {
             var failed = 0
             var stop = false
             for (t in tracks) {
-                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { op(t) }
+                val r = withContext(Dispatchers.IO) { op(t) }
                 when (r) {
-                    is com.marco.mlplayer.tags.WriteResult.Ok -> ok += t.uri
-                    is com.marco.mlplayer.tags.WriteResult.NoAccess -> {
+                    is WriteResult.Ok -> ok += t.uri
+                    is WriteResult.NoAccess -> {
                         if (askAccess) {
                             // dopo il permesso si riprova una volta sola: niente selettore all'infinito
                             requestWrite(r.tree) { writeFiles(tracks.filter { it.uri !in ok }, what, op, done, askAccess = false) }
@@ -212,13 +223,13 @@ class AppEnv(val app: MLPlayerApp) {
                         }
                         stop = true
                     }
-                    is com.marco.mlplayer.tags.WriteResult.Unsupported -> failed++
-                    is com.marco.mlplayer.tags.WriteResult.Failed -> failed++
+                    is WriteResult.Unsupported -> failed++
+                    is WriteResult.Failed -> failed++
                 }
                 if (stop) break
             }
             if (ok.isNotEmpty()) {
-                com.marco.mlplayer.yt.YtDownloads.refreshMeta(ok)
+                YtDownloads.refreshMeta(ok)
             }
             if (!stop) {
                 message = when {
@@ -285,18 +296,18 @@ class AppEnv(val app: MLPlayerApp) {
     }
 
     /** Suona il brano subito e, appena pronta, accoda la radio di YouTube Music che segue. */
-    fun playWithRadio(item: com.marco.mlplayer.yt.Yt.Item) {
-        val seed = com.marco.mlplayer.yt.Yt.toTrack(item)
+    fun playWithRadio(item: Yt.Item) {
+        val seed = Yt.toTrack(item)
         engine.radioFor = item.videoId   // la radio la accodo io: la radio infinita non deve farlo di nuovo
         engine.playQueue(listOf(seed), 0)
         openNowPlaying()
         app.appScope.launch {
-            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { com.marco.mlplayer.yt.YtApi.radio(item.videoId) }
+            val r = withContext(Dispatchers.IO) {
+                runCatching { YtApi.radio(item.videoId) }
             }
             r.onSuccess { list ->
                 if (engine.currentTrack?.id != seed.id) return@onSuccess   // nel frattempo hai cambiato brano
-                list.filter { it.videoId != item.videoId }.forEach { engine.addToQueue(com.marco.mlplayer.yt.Yt.toTrack(it)) }
+                engine.addToQueue(list.filter { it.videoId != item.videoId }.map { Yt.toTrack(it) })
                 message = "Radio avviata: ${list.size - 1} brani in coda"
             }.onFailure {
                 AppLog.e("YouTube", "Radio non riuscita", it)
@@ -306,26 +317,23 @@ class AppEnv(val app: MLPlayerApp) {
     }
 
     /** Radio da una playlist, un album o un artista: parte il primo brano e si accodano i simili ai suoi (e a 2 altri a caso). */
-    fun playRadioFrom(items: List<com.marco.mlplayer.yt.Yt.Item>, name: String) {
+    fun playRadioFrom(items: List<Yt.Item>, name: String) {
         if (items.isEmpty()) return
         val seeds = listOf(items.first()) + items.drop(1).shuffled().take(2)
-        val seed = com.marco.mlplayer.yt.Yt.toTrack(seeds.first())
+        val seed = Yt.toTrack(seeds.first())
         engine.radioFor = seeds.first().videoId
         engine.playQueue(listOf(seed), 0)
         openNowPlaying()
         message = "Preparo la radio di «$name»…"
         app.appScope.launch {
-            val lists = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                seeds.map { s -> runCatching { com.marco.mlplayer.yt.YtApi.radio(s.videoId) }.getOrDefault(emptyList()) }
+            val lists = withContext(Dispatchers.IO) {
+                seeds.map { s -> runCatching { YtApi.radio(s.videoId) }.getOrDefault(emptyList()) }
             }
             if (engine.currentTrack?.id != seed.id) return@launch   // nel frattempo hai cambiato brano
-            val st = app.ytStore
-            val bad = com.marco.mlplayer.yt.YtTaste.profile(st.plays, st.history, st.favorites, st.skips, st.dislikes).bad
-            val seen = HashSet<String>().apply { add(seeds.first().videoId) }
-            val out = ArrayList<com.marco.mlplayer.yt.Yt.Item>()
-            for (i in 0 until (lists.maxOfOrNull { it.size } ?: 0)) for (l in lists) l.getOrNull(i)?.let { if (!bad(it) && seen.add(it.videoId)) out.add(it) }
+            val bad = app.ytStore.tasteProfile().bad
+            val out = interleave(lists).filter { it.videoId != seeds.first().videoId && !bad(it) }.distinctBy { it.videoId }
             if (out.isEmpty()) { message = "Radio non riuscita (dettagli nel log)"; return@launch }
-            out.forEach { engine.addToQueue(com.marco.mlplayer.yt.Yt.toTrack(it)) }
+            engine.addToQueue(out.map { Yt.toTrack(it) })
             message = "Radio avviata: ${out.size} brani in coda"
         }
     }
@@ -345,8 +353,7 @@ class AppEnv(val app: MLPlayerApp) {
 
     fun playPause() {
         if (Connect.active != null) { Connect.command("toggle"); return }
-        val e = engine
-        e.togglePlayPause()
+        engine.togglePlayPause()
     }
 
     fun log(msg: String) = AppLog.d("UI", msg)

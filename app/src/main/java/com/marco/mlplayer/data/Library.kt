@@ -1,12 +1,10 @@
 package com.marco.mlplayer.data
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
-import java.io.ByteArrayOutputStream
+import com.marco.mlplayer.util.shrinkToJpeg
 import java.io.File
 
 /** Copertine salvate per i singoli brani. */
@@ -33,22 +31,10 @@ class Library(context: Context) {
     }
 
     private fun saveCover(key: String, bytes: ByteArray) {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= MAX_COVER && bounds.outHeight / (sample * 2) >= MAX_COVER) sample *= 2
-        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: return
-        val scaled = if (bmp.width > MAX_COVER || bmp.height > MAX_COVER) {
-            val ratio = MAX_COVER.toFloat() / maxOf(bmp.width, bmp.height)
-            Bitmap.createScaledBitmap(bmp, (bmp.width * ratio).toInt().coerceAtLeast(1), (bmp.height * ratio).toInt().coerceAtLeast(1), true)
-        } else bmp
-        val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
+        val jpeg = shrinkToJpeg(bytes, MAX_COVER, 88) ?: return
         coversDir.mkdirs()
         val tmp = File(coversDir, "$key.tmp")
-        tmp.writeBytes(out.toByteArray())
+        tmp.writeBytes(jpeg)
         tmp.renameTo(File(coversDir, "$key.jpg"))
     }
 

@@ -1,11 +1,12 @@
 package com.marco.mlplayer.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,42 +22,47 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,9 +72,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.marco.mlplayer.yt.FavGenres
+import com.marco.mlplayer.yt.PlaylistExport
+import com.marco.mlplayer.yt.TrackFilter
 import com.marco.mlplayer.yt.Yt
 import com.marco.mlplayer.yt.YtApi
 import com.marco.mlplayer.yt.YtDownloads
+import com.marco.mlplayer.yt.YtGenres
+import com.marco.mlplayer.yt.YtTaste
 
 /** Stato della sezione Libreria: resta uguale cambiando sezione. */
 internal object LibUi {
@@ -78,7 +89,7 @@ internal object LibUi {
     var homeQuery by mutableStateOf("")
     var homeSort by mutableIntStateOf(0)
     /** Pagine aperte dai Salvati (artista -> album ...). */
-    val trail = androidx.compose.runtime.mutableStateListOf<Yt.Entry>()
+    val trail = mutableStateListOf<Yt.Entry>()
     /** Gruppo di download aperto in Scaricati. */
     var dlOpen by mutableStateOf<String?>(null)
     /** Salvati: filtro (0 tutti, 1 artisti, 2 playlist, 3 album) e ordine (0 recenti, 1 A-Z). */
@@ -109,7 +120,7 @@ fun LibraryPage(env: AppEnv) {
             FilterChip(selected = LibUi.page == 0, onClick = { LibUi.page = 0 }, label = { Text("Preferiti · ${store.favorites.size}") })
             FilterChip(selected = LibUi.page == 5, onClick = { LibUi.page = 5 }, label = { Text("Playlist · ${store.myPlaylists.size}") })
             FilterChip(selected = LibUi.page == 3, onClick = { LibUi.page = 3 }, label = { Text("Salvati · ${store.saved.size}") })
-            FilterChip(selected = LibUi.page == 4, onClick = { LibUi.page = 4 }, label = { Text("Scaricati · ${YtDownloads.entries.map { it.item.videoId }.distinct().size}") })
+            FilterChip(selected = LibUi.page == 4, onClick = { LibUi.page = 4 }, label = { Text("Scaricati · ${YtDownloads.songCount}") })
             FilterChip(selected = LibUi.page == 1, onClick = { LibUi.page = 1 }, label = { Text("Cronologia") })
             FilterChip(selected = LibUi.page == 6, onClick = { LibUi.page = 6 }, label = { Text("Riepilogo") })
         }
@@ -129,9 +140,8 @@ fun LibraryPage(env: AppEnv) {
             DownloadsSection(env)
             return@Column
         }
-        val items = com.marco.mlplayer.yt.TrackFilter.limit(when (LibUi.page) {
+        val items = TrackFilter.limit(when (LibUi.page) {
             0 -> store.favorites
-            4 -> YtDownloads.entries.map { it.item }
             else -> store.history
         })
         if (items.isEmpty()) {
@@ -139,7 +149,6 @@ fun LibraryPage(env: AppEnv) {
                 Text(
                     when (LibUi.page) {
                         0 -> "Nessun preferito: usa il menu ⋮ di un brano"
-                        4 -> "Nessun brano scaricato: usa Scarica nel menu ⋮ di un brano"
                         else -> "Nessun brano ascoltato"
                     },
                     color = cs.onSurfaceVariant,
@@ -149,8 +158,7 @@ fun LibraryPage(env: AppEnv) {
             var list = items
             if (LibUi.page == 0) {
                 // Preferiti: ricerca e ordine
-                val norm = com.marco.mlplayer.yt.YtTaste::norm
-                androidx.compose.material3.OutlinedTextField(
+                OutlinedTextField(
                     value = LibUi.favQuery, onValueChange = { LibUi.favQuery = it },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true, shape = RoundedCornerShape(28.dp),
                     placeholder = { Text("Cerca nei preferiti") },
@@ -161,17 +169,27 @@ fun LibraryPage(env: AppEnv) {
                         FilterChip(selected = LibUi.favSort == i, onClick = { LibUi.favSort = i }, label = { Text(l) })
                     }
                 }
-                val q = norm(LibUi.favQuery)
-                if (q.isNotEmpty()) list = list.filter { norm(it.title).contains(q) || norm(it.artist).contains(q) }
-                list = when (LibUi.favSort) {
-                    1 -> list.sortedBy { norm(it.title) }
-                    2 -> list.sortedWith(compareBy({ norm(it.artist) }, { norm(it.title) }))
-                    else -> list
-                }
+                list = remember(items, LibUi.favQuery, LibUi.favSort) { sortedAndFiltered(items, LibUi.favQuery, LibUi.favSort) }
             }
             TrackList(env, list, showClear = LibUi.page == 1)
         }
     }
+}
+
+/** Filtra per [query] (titolo o artista) e ordina: 0 = più recenti, 1 = titolo, 2 = artista. */
+private fun sortedAndFiltered(items: List<Yt.Item>, query: String, sort: Int): List<Yt.Item> {
+    class Row(val item: Yt.Item) {
+        val title = YtTaste.norm(item.title)
+        val artist = YtTaste.norm(item.artist)
+    }
+    val q = YtTaste.norm(query)
+    if (q.isEmpty() && sort == 0) return items
+    val rows = items.map { Row(it) }.filter { q.isEmpty() || it.title.contains(q) || it.artist.contains(q) }
+    return when (sort) {
+        1 -> rows.sortedBy { it.title }
+        2 -> rows.sortedWith(compareBy({ it.artist }, { it.title }))
+        else -> rows
+    }.map { it.item }
 }
 
 /** Pulsanti Riproduci/Casuale e l'elenco di brani. */
@@ -251,7 +269,7 @@ private fun CollectionView(
     val cover = thumb.ifBlank { tracks.firstOrNull()?.cover.orEmpty() }
     val totalSec = tracks.sumOf { it.durationSec }
     // pagina artista: in cima i brani più popolari, il resto a richiesta
-    var allSongs by androidx.compose.runtime.remember(title) { androidx.compose.runtime.mutableStateOf(false) }
+    var allSongs by remember(title) { mutableStateOf(false) }
     val shownTracks = if (circle && !allSongs) tracks.take(5) else tracks
     val info = buildString {
         append("${tracks.size} brani")
@@ -391,12 +409,12 @@ private fun SavedSection(env: AppEnv) {
     }
     val kinds = listOf<Pair<Yt.Kind?, String>>(null to "Tutti", Yt.Kind.Artists to "Artisti", Yt.Kind.Playlists to "Playlist", Yt.Kind.Albums to "Album")
     val kind = kinds[LibUi.savedKind.coerceIn(0, 3)].first
-    val q = com.marco.mlplayer.yt.YtTaste.norm(LibUi.savedQuery)
-    fun norm(t: String) = com.marco.mlplayer.yt.YtTaste.norm(t)
+    val q = YtTaste.norm(LibUi.savedQuery)
+    fun norm(t: String) = YtTaste.norm(t)
     val shown = saved.filter { e ->
         (kind == null || e.kind == kind) && (q.isEmpty() || norm(e.title).contains(q) || norm(e.subtitle).contains(q))
     }.let { l -> if (LibUi.savedSort == 1) l.sortedBy { norm(it.title) } else l }
-    androidx.compose.material3.OutlinedTextField(
+    OutlinedTextField(
         value = LibUi.savedQuery, onValueChange = { LibUi.savedQuery = it },
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true, shape = RoundedCornerShape(28.dp),
         placeholder = { Text("Cerca nei salvati") },
@@ -418,7 +436,7 @@ private fun SavedSection(env: AppEnv) {
             e.copy(subtitle = listOf(e.kind.label, e.subtitle).filter { it.isNotBlank() }.distinct().joinToString(" · ")),
             trailing = {
                 // segnalibro pieno: un tocco toglie dai Salvati (con «Annulla»)
-                androidx.compose.material3.IconButton(onClick = {
+                IconButton(onClick = {
                     env.feedback.tapScreen()
                     env.app.ytStore.toggleSaved(e)
                     env.messageAction = "Annulla" to { env.app.ytStore.addSaved(e) }
@@ -458,7 +476,7 @@ private fun kindName(kind: String) = when (kind) {
 }
 
 /** Playlist, album e artisti scaricati: tocca per aprire, tieni premuto o usa ⋮ per il menu. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DownloadsSection(env: AppEnv) {
     val cs = MaterialTheme.colorScheme
@@ -471,8 +489,8 @@ private fun DownloadsSection(env: AppEnv) {
         )
         return
     }
-    var menuFor by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
-    var confirm by androidx.compose.runtime.remember { mutableStateOf<YtDownloads.Group?>(null) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf<YtDownloads.Group?>(null) }
     val list = YtDownloads.groups.filter { YtDownloads.itemsOf(it.id).isNotEmpty() || YtDownloads.groupBusy(it.id) }
     if (list.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -522,14 +540,14 @@ private fun DownloadsSection(env: AppEnv) {
         }
     }
     confirm?.let { g ->
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text("Eliminare «${g.title}»?") },
             text = { Text("I brani scaricati e la cartella vengono cancellati dal telefono.") },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { YtDownloads.deleteGroup(g.id); confirm = null; env.message = "Download eliminati" }) { Text("Elimina") }
+                TextButton(onClick = { YtDownloads.deleteGroup(g.id); confirm = null; env.message = "Download eliminati" }) { Text("Elimina") }
             },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text("Annulla") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Annulla") } },
         )
     }
 }
@@ -541,10 +559,10 @@ private fun PlaylistsSection(env: AppEnv) {
     val cs = MaterialTheme.colorScheme
     val st = env.app.ytStore
     val open = LibUi.myOpen?.let { id -> st.myPlaylists.firstOrNull { it.id == id } }
-    var creating by androidx.compose.runtime.remember { mutableStateOf(false) }
-    var renaming by androidx.compose.runtime.remember { mutableStateOf(false) }
-    var deleting by androidx.compose.runtime.remember { mutableStateOf(false) }
-    var name by androidx.compose.runtime.remember { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
     if (open != null) {
         Column(Modifier.fillMaxSize()) {
             BackRow(open.name) { LibUi.myOpen = null }
@@ -554,8 +572,8 @@ private fun PlaylistsSection(env: AppEnv) {
                     enabled = open.items.isNotEmpty(),
                     onClick = {
                         env.actions?.shareFile(
-                            com.marco.mlplayer.yt.PlaylistExport.fileName(open.name),
-                            com.marco.mlplayer.yt.PlaylistExport.m3u8(open.name, open.items),
+                            PlaylistExport.fileName(open.name),
+                            PlaylistExport.m3u8(open.name, open.items),
                             "audio/x-mpegurl",
                             "Playlist ${open.name}",
                         )
@@ -568,22 +586,22 @@ private fun PlaylistsSection(env: AppEnv) {
                     Text("Playlist vuota: usa «Aggiungi a una playlist» nel menu ⋮ di un brano", color = cs.onSurfaceVariant, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center)
                 }
             } else {
-                TrackList(env, com.marco.mlplayer.yt.TrackFilter.limit(open.items), onRemove = { st.removeFromPlaylist(open.id, it.videoId) })
+                TrackList(env, TrackFilter.limit(open.items), onRemove = { st.removeFromPlaylist(open.id, it.videoId) })
             }
         }
-        if (renaming) androidx.compose.material3.AlertDialog(
+        if (renaming) AlertDialog(
             onDismissRequest = { renaming = false },
             title = { Text("Rinomina la playlist") },
-            text = { androidx.compose.material3.OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { st.renamePlaylist(open.id, name); renaming = false }) { Text("Salva") } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { renaming = false }) { Text("Annulla") } },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { st.renamePlaylist(open.id, name); renaming = false }) { Text("Salva") } },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Annulla") } },
         )
-        if (deleting) androidx.compose.material3.AlertDialog(
+        if (deleting) AlertDialog(
             onDismissRequest = { deleting = false },
             title = { Text("Eliminare la playlist?") },
             text = { Text("«${open.name}» e il suo elenco di brani verranno cancellati. I brani scaricati restano.") },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { st.deletePlaylist(open.id); LibUi.myOpen = null; deleting = false }) { Text("Elimina") } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { deleting = false }) { Text("Annulla") } },
+            confirmButton = { TextButton(onClick = { st.deletePlaylist(open.id); LibUi.myOpen = null; deleting = false }) { Text("Elimina") } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Annulla") } },
         )
         return
     }
@@ -614,12 +632,12 @@ private fun PlaylistsSection(env: AppEnv) {
             }
         }
     }
-    if (creating) androidx.compose.material3.AlertDialog(
+    if (creating) AlertDialog(
         onDismissRequest = { creating = false },
         title = { Text("Nuova playlist") },
-        text = { androidx.compose.material3.OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Nome") }) },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { val p = st.createPlaylist(name); LibUi.myOpen = p.id; creating = false }) { Text("Crea") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = { creating = false }) { Text("Annulla") } },
+        text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Nome") }) },
+        confirmButton = { TextButton(onClick = { val p = st.createPlaylist(name); LibUi.myOpen = p.id; creating = false }) { Text("Crea") } },
+        dismissButton = { TextButton(onClick = { creating = false }) { Text("Annulla") } },
     )
 }
 
@@ -638,16 +656,16 @@ private fun SummarySection(env: AppEnv) {
     }
     val byArtist = LinkedHashMap<String, Pair<String, Int>>()
     for (p in plays) {
-        val a = com.marco.mlplayer.yt.YtTaste.artistNames(p.item.artist).firstOrNull() ?: continue
-        val k = com.marco.mlplayer.yt.YtTaste.norm(a)
+        val a = YtTaste.artistNames(p.item.artist).firstOrNull() ?: continue
+        val k = YtTaste.norm(a)
         byArtist[k] = a to ((byArtist[k]?.second ?: 0) + p.count)
     }
     val topArtists = byArtist.values.sortedByDescending { it.second }.take(5)
     val topTracks = plays.sortedByDescending { it.count }.take(5)
-    val prof = com.marco.mlplayer.yt.YtTaste.profile(st.plays, st.history, st.favorites, st.skips, st.dislikes)
-    val scores = com.marco.mlplayer.yt.YtTaste.genreScores(prof) { com.marco.mlplayer.yt.YtGenres.genreOf(it, st) }
+    val prof = st.tasteProfile()
+    val scores = YtTaste.genreScores(prof) { YtGenres.genreOf(it, st) }
     val topGenres = scores.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(4)
-        .mapNotNull { e -> com.marco.mlplayer.yt.FavGenres.ALL.firstOrNull { it.id == e.key }?.label }
+        .mapNotNull { e -> FavGenres.ALL.firstOrNull { it.id == e.key }?.label }
     LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -670,7 +688,7 @@ private fun SummarySection(env: AppEnv) {
                     Text(a.first, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${a.second} ascolti", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
-                androidx.compose.material3.LinearProgressIndicator(
+                LinearProgressIndicator(
                     progress = { a.second.toFloat() / topArtists.first().second },
                     modifier = Modifier.fillMaxWidth().padding(start = 28.dp, top = 4.dp),
                 )

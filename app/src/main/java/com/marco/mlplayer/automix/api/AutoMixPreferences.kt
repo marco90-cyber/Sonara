@@ -11,18 +11,11 @@ enum class TransitionDurationMode {
     MANUAL,
 }
 
-enum class ThermalProfile {
-    ECO,
-    BALANCED,
-    PERFORMANCE,
-}
-
 data class AutoMixSettings(
     val autoMixEnabled: Boolean = false,
     val durationMode: TransitionDurationMode = TransitionDurationMode.AUTO,
     val targetDurationSeconds: Int = 12, // 12s..30s, default 12s
     val spectralFilterSweepsEnabled: Boolean = true,
-    val thermalProfile: ThermalProfile = ThermalProfile.BALANCED,
     /** Solo Sonara: modalità DJ. */
     val djMode: Boolean = false,
 )

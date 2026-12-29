@@ -86,11 +86,4 @@ class YtTasteTest {
         assertEquals(6.0, sc["rock"]!!, 0.0)   // a: 3 + 2, b: 1
         assertEquals(-1.0, sc["pop"]!!, 0.0)
     }
-
-    @Test
-    fun excluderBlocksTrackAndNegativeArtist() {
-        val one = YtTaste.excluder(listOf(mk("1", "Zero")))
-        assertEquals(true, one(mk("1", "Zero")))
-        assertEquals(true, one(mk("9", "Zero")))   // senza altri punti l'artista è a -1
-    }
 }

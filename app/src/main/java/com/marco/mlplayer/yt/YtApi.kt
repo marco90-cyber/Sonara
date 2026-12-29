@@ -2,12 +2,13 @@ package com.marco.mlplayer.yt
 
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.Net
+import com.marco.mlplayer.util.objects
+import java.io.IOException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.IOException
 
 /** Chiamate a YouTube Music (InnerTube, client WEB_REMIX), senza account. */
 object YtApi {
@@ -15,7 +16,6 @@ object YtApi {
     private const val ORIGIN = "https://music.youtube.com"
     private const val KEY = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"
     private const val CLIENT_VERSION = "1.20250929.01.00"
-    private val THUMB_SIZE = Regex("=w\\d+-h\\d+")
 
     private val http = Net.withReadTimeout(readTimeoutSec = 25)
 
@@ -128,11 +128,8 @@ object YtApi {
 
     private fun parseShelf(sh: JSONObject): Shelf? {
         val title = runsText(collect(sh.optJSONObject("header"), "title").firstOrNull())
-        val arr = sh.optJSONArray("contents") ?: return null
-        val cards = ArrayList<Card>()
-        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { cardOf(it) }?.let { cards.add(it) }
         if (isPodcast(title)) return null
-        val clean = cards.filter { !isPodcast(it.subtitle) }
+        val clean = sh.optJSONArray("contents").objects().mapNotNull { cardOf(it) }.filter { !isPodcast(it.subtitle) }
         return if (title.isBlank() || clean.isEmpty()) null else Shelf(title, clean.distinctBy { it.id })
     }
 
@@ -285,8 +282,7 @@ object YtApi {
         walk(root)
         val a = found ?: return ""
         val url = a.optJSONObject(a.length() - 1)?.optString("url").orEmpty()
-        // le miniature di Google hanno la misura nell'indirizzo ("=w60-h60"): chiedo una versione più nitida
-        return url.replace(THUMB_SIZE, "=w544-h544")
+        return Yt.bigThumb(url)
     }
 
     private fun runsText(o: JSONObject?): String {

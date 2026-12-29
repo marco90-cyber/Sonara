@@ -3,8 +3,6 @@ package com.marco.mlplayer.audio
 import android.content.Context
 import com.marco.mlplayer.util.AppLog
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.util.zip.GZIPInputStream
 import kotlin.math.abs
@@ -114,7 +112,7 @@ object AutoEqMeasure {
         return try {
             val path = (listOf(source) + rig.split('/') + listOf(name, "$name.csv"))
                 .joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
-            val text = download(RAW + path)
+            val text = AutoEqDb.get(RAW + path)
             val m = parse(text)
             if (m != null) file.writeText(text)
             m
@@ -122,17 +120,6 @@ object AutoEqMeasure {
             AppLog.w("AutoEQ", "Misura di $name non scaricata", e)
             null
         }
-    }
-
-    private fun download(url: String): String {
-        val c = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000; readTimeout = 30000
-            setRequestProperty("User-Agent", "MLEqualizer (Android)")
-        }
-        try {
-            if (c.responseCode !in 200..299) throw IllegalStateException("HTTP ${c.responseCode}")
-            return c.inputStream.bufferedReader().use { it.readText() }
-        } finally { c.disconnect() }
     }
 }
 

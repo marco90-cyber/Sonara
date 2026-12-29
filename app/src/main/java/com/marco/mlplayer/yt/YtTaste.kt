@@ -1,5 +1,7 @@
 package com.marco.mlplayer.yt
 
+import com.marco.mlplayer.util.foldAccents
+
 /** Quanti ascolti (di almeno una trentina di secondi) ha un brano, e quando l'ultima volta. */
 data class YtPlay(val item: Yt.Item, val count: Int, val firstAt: Long, val lastAt: Long)
 
@@ -30,7 +32,7 @@ object YtTaste {
     }
 
     /** I gusti già pronti: pesi dei brani (senza quelli non graditi) e filtro per escludere brani e artisti con punteggio negativo. */
-    class Profile(val weights: Map<String, Pair<Yt.Item, Double>>, val bad: (Yt.Item) -> Boolean, val artistScore: Map<String, Double>, val dislikes: List<Yt.Item>)
+    class Profile(val weights: Map<String, Pair<Yt.Item, Double>>, val bad: (Yt.Item) -> Boolean, val dislikes: List<Yt.Item>)
 
     /**
      * Un artista è escluso quando il suo totale è sotto zero: i suoi brani (ascolti, preferiti, salti) più -1 per ogni «non mi piace».
@@ -47,7 +49,7 @@ object YtTaste {
         val bad = { i: Yt.Item ->
             i.videoId in ids || artistNames(i.artist).firstOrNull()?.let { (artist[norm(it)] ?: 0.0) < 0.0 } == true
         }
-        return Profile(w, bad, artist, dislikes)
+        return Profile(w, bad, dislikes)
     }
 
     /** Punteggio dei generi: somma dei pesi dei brani di ogni genere, -1 per ogni «non mi piace». [genreOf] dà l'id del genere di un brano (o null). */
@@ -56,15 +58,6 @@ object YtTaste {
         for ((item, wt) in p.weights.values) genreOf(item)?.let { out.merge(it, wt, Double::plus) }
         for (d in p.dislikes) genreOf(d)?.let { out.merge(it, DISLIKE, Double::plus) }
         return out
-    }
-
-    /** Esclude i brani non graditi e gli artisti con punteggio negativo. */
-    fun excluder(dislikes: List<Yt.Item>, w: Map<String, Pair<Yt.Item, Double>> = emptyMap()): (Yt.Item) -> Boolean {
-        val ids = dislikes.map { it.videoId }.toSet()
-        val artist = HashMap<String, Double>()
-        for ((item, wt) in w.values) for (a in artistNames(item.artist)) artist.merge(norm(a), wt, Double::plus)
-        for (d in dislikes) for (a in artistNames(d.artist)) artist.merge(norm(a), DISLIKE, Double::plus)
-        return { i -> i.videoId in ids || artistNames(i.artist).firstOrNull()?.let { (artist[norm(it)] ?: 0.0) < 0.0 } == true }
     }
 
     /** I brani più ascoltati, dal più al meno. */
@@ -77,10 +70,8 @@ object YtTaste {
 
     /** Nome senza maiuscole, accenti e punteggiatura: per confrontare lo stesso artista scritto in modo diverso. */
     fun norm(s: String): String =
-        java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
-            .replace(MARKS, "").replace(NOT_ALNUM, " ").trim()
+        s.foldAccents().replace(NOT_ALNUM, " ").trim()
 
-    private val MARKS = Regex("\\p{M}+")
     private val NOT_ALNUM = Regex("[^a-z0-9]+")
 
     /** Gli artisti più ascoltati (nome, peso), sommando i pesi dei loro brani. */

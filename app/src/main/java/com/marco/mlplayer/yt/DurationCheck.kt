@@ -2,6 +2,10 @@ package com.marco.mlplayer.yt
 
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.Http
+import com.marco.mlplayer.util.foldAccents
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -10,18 +14,12 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.text.Normalizer
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
 
 /**
  * Confronto di titoli e durate (nessuna rete, così si prova con i test): serve a capire se un brano YouTube
  * ha la durata giusta e a scegliere, tra i risultati di una ricerca, l'audio che le somiglia di più.
  */
 object DurationMatch {
-    private val ACCENTS = Regex("\\p{M}+")
     private val BRACKETS = Regex("[(\\[].*?[)\\]]")
     private val SUFFIX = Regex("\\s[-–]\\s(remaster(ed)?|live|radio edit|single version|album version|version|\\d{4}).*$")
     private val FEAT = Regex("\\b(feat|ft|featuring)\\b\\.?.*$")
@@ -30,9 +28,8 @@ object DurationMatch {
 
     /** Titolo o artista "pulito": minuscolo, senza accenti, senza parentesi, «feat.» e «- Remastered». */
     fun norm(s: String): String {
-        var t = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(ACCENTS, "")
-        t = t.replace(BRACKETS, " ").replace(SUFFIX, "").replace(FEAT, "")
-        return t.replace(NON_ALNUM, " ").trim()
+        return s.foldAccents().replace(BRACKETS, " ").replace(SUFFIX, "").replace(FEAT, "")
+            .replace(NON_ALNUM, " ").trim()
     }
 
     private fun tokens(s: String): Set<String> = norm(s).split(' ').filter { it.isNotBlank() }.toSet()
@@ -61,7 +58,7 @@ object DurationMatch {
     private val OFFICIAL_REMIX = Regex("\\b(official remix|remix official|remix ufficiale|ufficiale remix)\\b")
 
     private fun plain(text: String): String =
-        Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(ACCENTS, "").replace(NON_ALNUM, " ")
+        text.foldAccents().replace(NON_ALNUM, " ")
 
     /** Le parole da scartare (bootleg, cover, tribute, mashup, sped up, nightcore, 8D, DJ mix, non ufficiale…) che compaiono in [text]. */
     private fun unwantedIn(text: String): Set<String> = UNWANTED.findAll(plain(text)).map { it.value }.toSet()

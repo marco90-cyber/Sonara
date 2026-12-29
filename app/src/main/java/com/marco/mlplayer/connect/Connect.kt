@@ -9,11 +9,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.marco.mlplayer.MLPlayerApp
 import com.marco.mlplayer.data.Track
+import com.marco.mlplayer.ui.Tab
+import com.marco.mlplayer.ui.resetHomeFeed
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.yt.FavArtists
 import com.marco.mlplayer.yt.ImportRunner
 import com.marco.mlplayer.yt.Yt
 import com.marco.mlplayer.yt.YtOverrides
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -24,7 +27,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.UUID
 
 /** Un PC abbinato; [syncId] è l'ultima sincronizzazione conclusa con lui. */
 data class PairedPc(val id: String, val name: String, val host: String, val port: Int, val token: String, val syncId: String = "", val renamed: Boolean = false)
@@ -235,7 +237,7 @@ object Connect {
         queue = emptyList()
         remote = state
         active = pc
-        if (a.env.tab == com.marco.mlplayer.ui.Tab.NowPlaying) a.env.tab = com.marco.mlplayer.ui.Tab.Home
+        if (a.env.tab == Tab.NowPlaying) a.env.tab = Tab.Home
         startPolling()
     }
 
@@ -404,7 +406,7 @@ object Connect {
             a.settings.favGenres = genres
             a.settings.favArtists = artists
         }
-        com.marco.mlplayer.ui.resetHomeFeed()
+        resetHomeFeed()
     }
 
     /** I dati di questo telefono, com'è il formato di Connect. */

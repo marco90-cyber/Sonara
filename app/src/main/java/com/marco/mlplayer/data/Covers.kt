@@ -7,9 +7,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.marco.mlplayer.util.decodeSampled
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** Caricamento copertine dalla cache su disco, con cache in memoria. */
 object Covers {
@@ -24,17 +25,9 @@ object Covers {
 
     fun load(file: File, maxPx: Int): Bitmap? {
         val key = keyOf(file, maxPx)
-        val hit = cache.get(key)
-        if (hit != null) return hit
+        cache.get(key)?.let { return it }
         return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.path, bounds)
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= maxPx && bounds.outHeight / (sample * 2) >= maxPx) sample *= 2
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bmp = BitmapFactory.decodeFile(file.path, opts)
-            if (bmp != null) cache.put(key, bmp)
-            bmp
+            decodeSampled(maxPx) { BitmapFactory.decodeFile(file.path, it) }?.also { cache.put(key, it) }
         } catch (_: Throwable) {
             null
         }

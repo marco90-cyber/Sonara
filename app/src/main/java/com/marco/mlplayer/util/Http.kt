@@ -44,14 +44,8 @@ object Http {
     }
 
     private fun requestOnce(
-        url: String,
-        ua: String = UA,
-        accept: String = "application/json",
-        post: String? = null,
-        timeoutMs: Int = 9000,
-        maxBytes: Int = 16 * 1024 * 1024,
-        headers: Map<String, String> = emptyMap(),
-        contentType: String = "application/x-www-form-urlencoded; charset=UTF-8",
+        url: String, ua: String, accept: String, post: String?, timeoutMs: Int, maxBytes: Int,
+        headers: Map<String, String>, contentType: String,
     ): Response? = try {
         val c = URL(url).openConnection() as HttpURLConnection
         try {

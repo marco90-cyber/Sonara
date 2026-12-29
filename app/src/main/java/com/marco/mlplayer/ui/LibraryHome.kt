@@ -56,9 +56,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.marco.mlplayer.yt.MyPlaylist
@@ -222,7 +224,7 @@ internal fun LibraryHome(env: AppEnv) {
 }
 
 @Composable
-private fun Cover(url: String?, size: androidx.compose.ui.unit.Dp, radius: androidx.compose.ui.unit.Dp, placeholder: @Composable () -> Unit) {
+private fun Cover(url: String?, size: Dp, radius: Dp, placeholder: @Composable () -> Unit) {
     Box(
         Modifier.size(size).clip(RoundedCornerShape(radius)).background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.10f)),
         contentAlignment = Alignment.Center,
@@ -233,7 +235,7 @@ private fun Cover(url: String?, size: androidx.compose.ui.unit.Dp, radius: andro
 }
 
 @Composable
-private fun PlayDot(size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+private fun PlayDot(size: Dp, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Box(Modifier.size(size).clip(CircleShape).background(cs.primary).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(Icons.Filled.PlayArrow, "Riproduci", tint = cs.onPrimary, modifier = Modifier.size(size / 2))
@@ -268,7 +270,7 @@ private fun PlaylistCard(env: AppEnv, p: MyPlaylist, onPlay: () -> Unit, onShuff
 }
 
 @Composable
-private fun MoreRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, onClick: () -> Unit) {
+private fun MoreRow(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(20.dp), color = cs.surfaceContainerLow,

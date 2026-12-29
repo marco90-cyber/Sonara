@@ -3,6 +3,8 @@ package com.marco.mlplayer.yt
 import com.marco.mlplayer.MLPlayerApp
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.AsyncFileWriter
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -11,8 +13,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * «Correzione brani»: con l'impostazione attiva ogni brano che entra in coda (da playlist, Home, consigliati…)
@@ -127,10 +127,9 @@ object AutoFix {
         if (saveJob?.isActive == true) return
         saveJob = app.appScope.launch(Dispatchers.IO) {
             delay(5000)
-            val o = JSONObject()
-                .put("checked", JSONObject().apply { checked.forEach { (k, v) -> put(k, v) } })
-                .put("ignored", JSONArray().apply { ignored.forEach { put(it) } })
-            writer?.write(o.toString()) { AppLog.w(TAG, "Salvataggio non riuscito: ${it.message}") }
+            writer?.write({ AppLog.w(TAG, "Salvataggio non riuscito: ${it.message}") }) {
+                JSONObject().put("checked", JSONObject(checked.toMap())).put("ignored", JSONArray(ignored.toList())).toString()
+            }
         }
     }
 }

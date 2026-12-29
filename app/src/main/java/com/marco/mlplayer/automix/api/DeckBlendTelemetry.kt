@@ -105,9 +105,6 @@ data class DeckBlendTelemetry(
     val isBlendingActive: Boolean
         get() = phase == BlendPhase.BLENDING
 
-    val isArmedOrBlending: Boolean
-        get() = phase == BlendPhase.ARMED || isBlendingActive
-
     val clampedProgress: Float
         get() = blendProgress.coerceIn(0.0f, 1.0f)
 

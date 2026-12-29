@@ -17,7 +17,6 @@ import java.util.Locale
 object AppLog {
     private const val MAX_LINES = 2000
     private val lines = ArrayDeque<String>()
-    private var file: File? = null
     private val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.ITALY)
 
     /** Se vero registra anche i messaggi di dettaglio (tocchi, ghiera, ecc.). */
@@ -29,12 +28,7 @@ object AppLog {
         private set
 
     fun init(context: Context) {
-        val f = File(context.filesDir, "mlplayer.log")
-        file = f
-        try {
-            if (f.exists() && f.length() > 512 * 1024) f.delete()
-        } catch (_: Exception) {
-        }
+        File(context.filesDir, "mlplayer.log").delete()   // lo scrivevano le versioni vecchie, riga per riga, e nessuno lo leggeva
         i(
             "App",
             "Sonara avviata - Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), " +
@@ -70,7 +64,6 @@ object AppLog {
                 "Sonara/$tag",
                 msg
             )
-            file?.appendText(line + "\n")
         } catch (_: Exception) {
         }
         revision++
@@ -85,10 +78,6 @@ object AppLog {
     @Synchronized
     fun clear() {
         lines.clear()
-        try {
-            file?.writeText("")
-        } catch (_: Exception) {
-        }
         revision++
     }
 

@@ -8,10 +8,15 @@ import android.os.Looper
 import android.util.Log
 import android.util.LruCache
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.MainThread
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -28,9 +33,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 
 data class PoTokenResult(
     val playerToken: String,
@@ -62,7 +64,7 @@ object BotGuardTokenGenerator {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private class BotGuardHttpException(val code: Int, endpoint: String) :
-        java.io.IOException("$endpoint answered HTTP $code")
+        IOException("$endpoint answered HTTP $code")
 
     /** One jnn call with the headers the API requires; non-200 is an error, never a body to parse. */
     private fun callBotGuardApi(url: String, body: String, endpoint: String): String {
@@ -485,7 +487,7 @@ object BotGuardTokenGenerator {
                             // (false) makes the framework kill the whole process.
                             override fun onRenderProcessGone(
                                 view: WebView?,
-                                detail: android.webkit.RenderProcessGoneDetail?,
+                                detail: RenderProcessGoneDetail?,
                             ): Boolean {
                                 runCatching { engine.onRendererGone() }
                                 return true

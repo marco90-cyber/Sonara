@@ -1,5 +1,7 @@
 package com.marco.mlplayer.audio
 
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -13,6 +15,7 @@ import com.marco.mlplayer.audio.direct.DirectOutputs
 import com.marco.mlplayer.audio.direct.DirectTrackStream
 import com.marco.mlplayer.audio.direct.InternalDirectStream
 import com.marco.mlplayer.audio.direct.Route
+import com.marco.mlplayer.automix.engine.DeckTaps
 import com.marco.mlplayer.util.AppLog
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -42,7 +45,7 @@ class ProcessingAudioSink(
 ) : ForwardingAudioSink(sink) {
 
     /** Equalizzatore, colpi di cassa e livello usati da AutoMix (da LastWave). */
-    val autoMixTaps = com.marco.mlplayer.automix.engine.DeckTaps()
+    val autoMixTaps = DeckTaps()
 
     /** True se il suono passa da qui in float: solo allora le prese di AutoMix lavorano. */
     val tapsAvailable: Boolean get() = active && route == Route.Android && outFloat
@@ -215,20 +218,20 @@ class ProcessingAudioSink(
         return Route.AAudio to fmt
     }
 
-    private fun mediaAttributes(): android.media.AudioAttributes = android.media.AudioAttributes.Builder()
-        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+    private fun mediaAttributes(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
         .build()
 
-    private fun androidFormat(f: Format): android.media.AudioFormat? {
+    private fun androidFormat(f: Format): AudioFormat? {
         val enc = when (f.pcmEncoding) {
-            C.ENCODING_PCM_16BIT -> android.media.AudioFormat.ENCODING_PCM_16BIT
-            C.ENCODING_PCM_FLOAT -> android.media.AudioFormat.ENCODING_PCM_FLOAT
+            C.ENCODING_PCM_16BIT -> AudioFormat.ENCODING_PCM_16BIT
+            C.ENCODING_PCM_FLOAT -> AudioFormat.ENCODING_PCM_FLOAT
             else -> return null
         }
-        val mask = if (f.channelCount == 1) android.media.AudioFormat.CHANNEL_OUT_MONO else android.media.AudioFormat.CHANNEL_OUT_STEREO
+        val mask = if (f.channelCount == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
         return runCatching {
-            android.media.AudioFormat.Builder().setEncoding(enc).setSampleRate(f.sampleRate).setChannelMask(mask).build()
+            AudioFormat.Builder().setEncoding(enc).setSampleRate(f.sampleRate).setChannelMask(mask).build()
         }.getOrNull()
     }
 

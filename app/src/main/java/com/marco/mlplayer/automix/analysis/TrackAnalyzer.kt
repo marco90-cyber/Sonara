@@ -2,11 +2,11 @@
 // Copiato da LastWave (github.com/Clash-Projects/LastWave-native, commit fcba20c), adattato a Sonara.
 package com.marco.mlplayer.automix.analysis
 
-import kotlinx.serialization.Serializable
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.ln
@@ -15,6 +15,7 @@ import kotlin.math.log2
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.serialization.Serializable
 
 /** A constant-tempo beat grid fitted to one analysed window. Times are track media ms. */
 @Serializable
@@ -361,7 +362,7 @@ object TrackAnalyzer {
             for (t in 0 until novelty.size - lag) sum += novelty[t] * novelty[t + lag]
             val bpm = 60.0 * framesPerSecond / lag
             val octaves = log2(bpm / (if (dj) 125.0 else 120.0))
-            weighted[lag] = sum / (novelty.size - lag) * kotlin.math.exp(-0.5 * octaves * octaves)
+            weighted[lag] = sum / (novelty.size - lag) * exp(-0.5 * octaves * octaves)
         }
         var best = minLag
         for (lag in minLag..maxLag) if (weighted[lag] > weighted[best]) best = lag

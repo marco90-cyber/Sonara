@@ -1,6 +1,7 @@
 package com.marco.mlplayer.yt
 
 import com.marco.mlplayer.util.AppLog
+import com.marco.mlplayer.util.interleave
 
 /**
  * Generatore di playlist (dall'idea di LastWave, GPL-3.0): crea un elenco di brani da una modalità,
@@ -18,22 +19,23 @@ object YtGenerator {
 
     /** Tutto quello che serve a generare: i gusti e le scelte fatte nella pagina. */
     class Input(
-        val plays: Map<String, YtPlay>,
-        val history: List<Yt.Item>,
-        val favorites: List<Yt.Item>,
-        val skips: Map<String, Int>,
-        val dislikes: List<Yt.Item>,
+        store: YtStore,
         val seed: Yt.Item? = null,
         val artist: String? = null,
         val genre: FavGenres.Genre? = null,
         val period: Period = Period.All,
         val count: Int = 26,
-    )
+    ) {
+        val plays = store.plays
+        val history = store.history
+        val favorites = store.favorites
+        val dislikes = store.dislikes
+        val profile = store.tasteProfile()
+    }
 
     fun generate(mode: Mode, input: Input, onProgress: (String) -> Unit = {}): List<Yt.Item> {
-        val profile = YtTaste.profile(input.plays, input.history, input.favorites, input.skips, input.dislikes)
-        val w = profile.weights
-        val bad = profile.bad
+        val w = input.profile.weights
+        val bad = input.profile.bad
         val n = input.count.coerceIn(5, 100)
         val now = System.currentTimeMillis()
         val cutoff = if (input.period.days > 0) now - input.period.days * 86_400_000L else 0L
@@ -108,16 +110,5 @@ object YtGenerator {
             runCatching { YtApi.artist(a.browseId).tracks.take(n / 3 + 3) }.getOrDefault(emptyList())
         }
         return interleave(lists).filter { !bad(it) }.distinctBy { it.videoId }
-    }
-
-    /** Un brano per volta da ogni elenco, a turno. */
-    private fun <T> interleave(lists: List<List<T>>): List<T> {
-        val out = ArrayList<T>()
-        var i = 0
-        while (lists.any { i < it.size }) {
-            for (l in lists) if (i < l.size) out.add(l[i])
-            i++
-        }
-        return out
     }
 }

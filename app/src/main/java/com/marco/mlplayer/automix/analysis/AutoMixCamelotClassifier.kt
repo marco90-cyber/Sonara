@@ -55,42 +55,6 @@ object AutoMixCamelotClassifier {
     )
 
     /**
-     * Parses raw metadata key strings, normalizing spelled-out accidentals (e.g. "FSharp", "CSharp",
-     * "BFlat", "A#", "Bb", ♯/♭) into a canonical CamelotKey.
-     */
-    fun parseToCamelotKey(rawKey: String?): CamelotKey {
-        if (rawKey.isNullOrBlank()) return CamelotKey.UNKNOWN
-        val clean = rawKey.trim()
-
-        // Check if already in direct Camelot notation (e.g. "8A", "11B")
-        val camelotRegex = Regex("""^([1-9]|1[0-2])[a-bA-B]$""")
-        if (camelotRegex.matches(clean)) {
-            val num = clean.filter { it.isDigit() }
-            val letter = clean.last().uppercaseChar()
-            return CamelotKey("$num$letter")
-        }
-
-        // Spelled-out or symbol accidentals; the old chained replace() turned "minor" into "minoror".
-        val compact = clean.lowercase()
-            .replace("sharp", "#")
-            .replace("flat", "b")
-            .replace("♯", "#")
-            .replace("♭", "b")
-            .filterNot(Char::isWhitespace)
-        val match = Regex("""^([a-g])([#b]?)(major|maj|minor|min|m)?$""").matchEntire(compact)
-            ?: return CamelotKey.UNKNOWN
-        val (letter, accidental, mode) = match.destructured
-        val natural = mapOf('c' to 0, 'd' to 2, 'e' to 4, 'f' to 5, 'g' to 7, 'a' to 9, 'b' to 11).getValue(letter[0])
-        val pitchClass = (natural + when (accidental) {
-            "#" -> 1
-            "b" -> -1
-            else -> 0
-        }).mod(12)
-        val isMinor = mode.startsWith("m") && !mode.startsWith("maj")
-        return camelotFor(pitchClass, isMinor)?.let(::CamelotKey) ?: CamelotKey.UNKNOWN
-    }
-
-    /**
      * Scores harmonic compatibility between outgoing key and incoming key.
      */
     fun evaluateCompatibility(

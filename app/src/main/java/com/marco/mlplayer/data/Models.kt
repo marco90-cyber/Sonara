@@ -6,36 +6,9 @@ data class Track(
     val title: String,
     val artist: String,
     val album: String,
-    val albumArtist: String,
-    val genre: String,
     val durationMs: Long,
-    val trackNo: Int,
-    val discNo: Int,
-    val year: Int,
-    val sampleRate: Int,
-    val bits: Int,
-    val bitrateKbps: Int,
-    val ext: String,
-    val size: Long,
-    val modified: Long,
-    val albumKey: String,
+    /** Estensione del file scaricato (vuota per i brani in streaming). */
+    val ext: String = "",
     /** Miniatura online (brani YouTube Music); vuota per i file locali. */
     val coverUrl: String = "",
-) {
-    /** Hi-Res: oltre 48 kHz oppure più di 16 bit. */
-    val isHiResFile: Boolean get() = sampleRate > 48000 || bits > 16
-
-    val formatLabel: String get() = ext.uppercase()
-
-    fun detailLine(): String {
-        val parts = ArrayList<String>()
-        parts.add(formatLabel)
-        if (sampleRate > 0) {
-            val khz = sampleRate / 1000.0
-            parts.add(if (sampleRate % 1000 == 0) "${sampleRate / 1000} kHz" else String.format("%.1f kHz", khz))
-        }
-        if (bits > 0) parts.add("$bits bit")
-        if (bitrateKbps > 0) parts.add("$bitrateKbps kbps")
-        return parts.joinToString(" · ")
-    }
-}
+)

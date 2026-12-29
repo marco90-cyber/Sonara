@@ -1,5 +1,6 @@
 package com.marco.mlplayer.ui
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
@@ -52,15 +53,16 @@ import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.Http
 import com.marco.mlplayer.util.Net
 import com.marco.mlplayer.util.mmss
+import com.marco.mlplayer.yt.AutoFix
 import com.marco.mlplayer.yt.DurationMatch
 import com.marco.mlplayer.yt.DurationRef
 import com.marco.mlplayer.yt.Yt
 import com.marco.mlplayer.yt.YtOverrides
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 
 // ---------------------------------------------------------------- azioni (usate anche dal menu del brano)
 
@@ -75,7 +77,7 @@ fun applySource(env: AppEnv, orig: Yt.Item, source: Yt.Item, useTargetMeta: Bool
 fun restoreSource(env: AppEnv, videoId: String) {
     val orig = YtOverrides.clear(videoId) ?: return
     // chi ripristina lo fa apposta: la correzione automatica non lo tocca più
-    com.marco.mlplayer.yt.AutoFix.ignore(videoId)
+    AutoFix.ignore(videoId)
     refreshQueue(env, orig)
     env.message = "Sorgente originale ripristinata"
 }
@@ -103,7 +105,7 @@ internal class SourcePreview {
     private var player: MediaPlayer? = null
     private var token = 0
 
-    fun toggle(scope: CoroutineScope, ctx: android.content.Context, id: String, durationSec: Long, onError: (String) -> Unit, onStart: () -> Unit) {
+    fun toggle(scope: CoroutineScope, ctx: Context, id: String, durationSec: Long, onError: (String) -> Unit, onStart: () -> Unit) {
         if (playingId == id || loadingId == id) { stop(); return }
         stop()
         val my = ++token

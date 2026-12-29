@@ -7,14 +7,14 @@ import android.provider.DocumentsContract
 import com.marco.mlplayer.data.Settings
 import com.marco.mlplayer.data.Track
 import com.marco.mlplayer.util.AppLog
+import java.io.File
+import java.util.logging.Level
+import java.util.logging.Logger
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.Tag
 import org.jaudiotagger.tag.TagOptionSingleton
 import org.jaudiotagger.tag.images.ArtworkFactory
-import java.io.File
-import java.util.logging.Level
-import java.util.logging.Logger
 
 /** Tag modificabili di un brano. */
 data class TagData(
@@ -53,9 +53,9 @@ object TagFiles {
 
     fun canEdit(ext: String) = ext.lowercase() in WRITABLE
 
-    /** Cartella scelta (tra quelle della libreria) che contiene il brano. */
-    fun treeOf(settings: Settings, uri: String): String? =
-        settings.folders.firstOrNull { uri.startsWith("$it/document/") } ?: settings.folders.firstOrNull { uri.startsWith(it) }
+    /** La cartella dei download, se il file sta lì dentro: è quella su cui chiedere il permesso. */
+    private fun treeOf(settings: Settings, uri: String): String? =
+        settings.downloadDir.takeIf { it.isNotBlank() && uri.startsWith("$it/document/") }
 
     /**
      * Indirizzo del brano dentro una cartella con il permesso di scrittura: va bene la stessa cartella

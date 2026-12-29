@@ -2,10 +2,12 @@
 // Copiato da LastWave (github.com/Clash-Projects/LastWave-native, commit fcba20c), adattato a Sonara.
 package com.marco.mlplayer.automix.engine
 
+import com.marco.mlplayer.automix.analysis.BeatGrid
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLongArray
+import kotlin.math.abs
 import kotlin.math.exp
 
 /**
@@ -130,7 +132,7 @@ object KickTiming {
      * nearest grid beats, or null when there are too few or they disagree by
      * more than an eighth of a beat (not a steady kick, so no evidence).
      */
-    fun offsetMs(onsetsUs: LongArray?, grid: com.marco.mlplayer.automix.analysis.BeatGrid): Double? {
+    fun offsetMs(onsetsUs: LongArray?, grid: BeatGrid): Double? {
         if (onsetsUs == null || onsetsUs.size < MIN_KICKS) return null
         val beat = grid.beatMs
         val offsets = onsetsUs.takeLast(RECENT_KICKS).map { us ->
@@ -139,7 +141,7 @@ object KickTiming {
             if (wrapped > beat / 2) wrapped - beat else wrapped
         }.sorted()
         val median = offsets[offsets.size / 2]
-        val spread = offsets.map { kotlin.math.abs(it - median) }.sorted()[offsets.size / 2]
+        val spread = offsets.map { abs(it - median) }.sorted()[offsets.size / 2]
         return if (spread <= beat / 8) median else null
     }
 }

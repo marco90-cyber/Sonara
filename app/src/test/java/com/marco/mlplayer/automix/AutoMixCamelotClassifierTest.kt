@@ -6,59 +6,10 @@ import com.marco.mlplayer.automix.analysis.AutoMixCamelotClassifier
 import com.marco.mlplayer.automix.analysis.HarmonicCompatibilityTier
 import com.marco.mlplayer.automix.api.CamelotKey
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AutoMixCamelotClassifierTest {
-
-    @Test
-    fun parseToCamelotKey_normalizesDirectCamelotCodes() {
-        val key8A = AutoMixCamelotClassifier.parseToCamelotKey("8A")
-        assertEquals(8, key8A.number)
-        assertEquals('A', key8A.letter)
-        assertTrue(key8A.isValid)
-
-        val key11B = AutoMixCamelotClassifier.parseToCamelotKey("11b")
-        assertEquals(11, key11B.number)
-        assertEquals('B', key11B.letter)
-        assertTrue(key11B.isValid)
-    }
-
-    @Test
-    fun parseToCamelotKey_normalizesSpelledOutAccidentalsAndSymbols() {
-        // FSharp Minor -> 11A (F# Minor)
-        val fSharpMin = AutoMixCamelotClassifier.parseToCamelotKey("FSharp Minor")
-        assertEquals(CamelotKey("11A"), fSharpMin)
-
-        // CSharp Major -> 3B (C# Major)
-        val cSharpMaj = AutoMixCamelotClassifier.parseToCamelotKey("CSharp Major")
-        assertEquals(CamelotKey("3B"), cSharpMaj)
-
-        // BFlat Minor -> 3A (A#/Bb Minor)
-        val bFlatMin = AutoMixCamelotClassifier.parseToCamelotKey("BFlat Minor")
-        assertEquals(CamelotKey("3A"), bFlatMin)
-
-        // Unicode sharps and flats
-        val fSharpUnicode = AutoMixCamelotClassifier.parseToCamelotKey("F♯m")
-        assertEquals(CamelotKey("11A"), fSharpUnicode)
-
-        val bFlatUnicode = AutoMixCamelotClassifier.parseToCamelotKey("B♭ min")
-        assertEquals(CamelotKey("3A"), bFlatUnicode)
-    }
-
-    @Test
-    fun parseToCamelotKey_handlesUnknownAndInvalidGracefully() {
-        val unknown = AutoMixCamelotClassifier.parseToCamelotKey("InvalidKeyNotationXYZ")
-        assertFalse(unknown.isValid)
-        assertEquals(CamelotKey.UNKNOWN, unknown)
-
-        val empty = AutoMixCamelotClassifier.parseToCamelotKey("")
-        assertEquals(CamelotKey.UNKNOWN, empty)
-
-        val nullKey = AutoMixCamelotClassifier.parseToCamelotKey(null)
-        assertEquals(CamelotKey.UNKNOWN, nullKey)
-    }
 
     @Test
     fun evaluateCompatibility_tier1IdenticalAndRelativeKeys() {

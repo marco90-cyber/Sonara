@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.marco.mlplayer.MLPlayerApp
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
 
 /** Una finestra «scegli cosa passare» aperta: da dove si sceglie, e cosa fare con la scelta. */
@@ -24,7 +25,7 @@ object Transfers {
 
     /** Apre la finestra e restituisce la scelta, o null se si annulla. */
     suspend fun ask(title: String, intro: String, data: JSONObject, askMode: Boolean, ok: String): Connect.Choice? =
-        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+        suspendCancellableCoroutine { cont ->
             request = TransferRequest(
                 title, intro, data, askMode, ok,
                 onCancel = { request = null; if (cont.isActive) cont.resume(null) {} },

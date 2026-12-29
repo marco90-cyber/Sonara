@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +40,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlin.math.sin
 
 /** Etichetta «AutoMix» del lettore: toccandola si apre il popup col passaggio. */
 @Composable
@@ -110,7 +112,7 @@ private fun PathBuilder.roundRect(l: Float, t: Float, r: Float, b: Float, rad: F
 // Neon rim for the AutoMix pill: a hue-cycling sweep plus a soft inner glow. The phase is
 // read in the draw phase so the animation never recomposes the badge.
 private fun Modifier.autoMixNeonBorder(
-    phase: androidx.compose.runtime.State<Float>,
+    phase: State<Float>,
     ready: Boolean,
     visibility: () -> Float,
 ): Modifier =
@@ -118,7 +120,7 @@ private fun Modifier.autoMixNeonBorder(
         drawContent()
         val show = visibility()
         // In elaborazione: arancione che pulsa; pronto: arcobaleno.
-        val pulse = 0.55f + 0.45f * kotlin.math.sin(Math.toRadians(phase.value * 4.0)).toFloat()
+        val pulse = 0.55f + 0.45f * sin(Math.toRadians(phase.value * 4.0)).toFloat()
         val brush = if (ready) Brush.sweepGradient(
             List(7) { Color.hsv((phase.value + it * 60f) % 360f, 0.85f, 1f) },
         ) else SolidColor(Color(0xFFFFA000))

@@ -6,9 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.AsyncFileWriter
+import com.marco.mlplayer.util.objects
+import com.marco.mlplayer.util.stringMap
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 /** Playlist importate da Spotify, Deezer e YouTube, con i brani già abbinati: si aprono anche senza rete. */
 class YtImports(context: Context) {
@@ -89,21 +91,14 @@ class YtImports(context: Context) {
         save()
     }
 
-    private fun parse(o: JSONObject): List<Imp> {
-        val a = o.optJSONArray("items") ?: return emptyList()
-        return (0 until a.length()).mapNotNull { i ->
-            val x = a.optJSONObject(i) ?: return@mapNotNull null
-            val entry = x.optJSONObject("entry")?.let { e -> Yt.Entry.fromJson(e) } ?: return@mapNotNull null
-            val t = x.optJSONArray("tracks")
-            val tracks = if (t == null) emptyList() else (0 until t.length()).mapNotNull { j -> t.optJSONObject(j)?.let { s -> Yt.Item.fromJson(s) } }
-            val k = x.optJSONObject("keys")
-            val keys = if (k == null) emptyMap() else k.keys().asSequence().associateWith { key -> k.optString(key) }
-            Imp(entry, tracks, keys, x.optInt("total", tracks.size), x.optLong("at"))
-        }
+    private fun parse(o: JSONObject): List<Imp> = o.optJSONArray("items").objects().mapNotNull { x ->
+        val entry = x.optJSONObject("entry")?.let { Yt.Entry.fromJson(it) } ?: return@mapNotNull null
+        val tracks = x.optJSONArray("tracks").objects().mapNotNull { Yt.Item.fromJson(it) }
+        Imp(entry, tracks, x.optJSONObject("keys").stringMap(), x.optInt("total", tracks.size), x.optLong("at"))
     }
 
     private fun save() {
-        writer.write(exportJson()) { AppLog.e("Importa", "Salvataggio non riuscito", it) }
+        writer.write({ AppLog.e("Importa", "Salvataggio non riuscito", it) }) { exportJson() }
         YtBackup.schedule()
     }
 }

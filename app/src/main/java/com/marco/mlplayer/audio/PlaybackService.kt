@@ -1,6 +1,5 @@
 package com.marco.mlplayer.audio
 
-import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -17,16 +16,18 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.marco.mlplayer.MLPlayerApp
-import com.marco.mlplayer.MainActivity
+import com.marco.mlplayer.ui.ForYouMix
 import com.marco.mlplayer.ui.HomeUi
 import com.marco.mlplayer.util.AppLog
-import com.marco.mlplayer.yt.YtGenerator
+import com.marco.mlplayer.util.openAppIntent
 import com.marco.mlplayer.yt.PlaylistImport
 import com.marco.mlplayer.yt.Yt
 import com.marco.mlplayer.yt.YtApi
 import com.marco.mlplayer.yt.YtDownloads
+import com.marco.mlplayer.yt.YtGenerator
 import java.util.Collections
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 /**
  * Servizio in background: notifica con controlli, riproduzione a schermo spento e
@@ -65,12 +66,8 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         val engine = app.engine
-        val openApp = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        session = MediaLibrarySession.Builder(this, engine.controls, LibraryCallback())
-            .setSessionActivity(openApp)
+                session = MediaLibrarySession.Builder(this, engine.controls, LibraryCallback())
+            .setSessionActivity(openAppIntent(0))
             .build()
         engine.onControlsChanged = { session?.player = it }
     }
@@ -154,7 +151,7 @@ class PlaybackService : MediaLibraryService() {
         val s = app.ytStore
         return s.favorites.firstOrNull { it.videoId == videoId }
             ?: s.history.firstOrNull { it.videoId == videoId }
-            ?: YtDownloads.entries.firstOrNull { it.item.videoId == videoId }?.item
+            ?: YtDownloads.entries.toList().firstOrNull { it.item.videoId == videoId }?.item
             ?: Yt.Item(videoId, "", "", 0, "")
     }
 
@@ -162,11 +159,16 @@ class PlaybackService : MediaLibraryService() {
         if (size <= 0 || size == Int.MAX_VALUE) list else list.drop(page * size).take(size)
 
     /** Mix della Home (se la Home li ha già preparati) e lo "Scopri settimanale". */
-    private fun mixLists(): List<com.marco.mlplayer.ui.ForYouMix> = HomeUi.mixes + listOfNotNull(HomeUi.weekly)
+    private fun mixLists(): List<ForYouMix> = HomeUi.mixes + listOfNotNull(HomeUi.weekly)
+
+    private fun mixOfMine() = listOf(
+        folder("g:mymix", "Il mio mix", "I tuoi gusti mescolati"),
+        folder("g:sugg", "I miei consigli", "Scoperte dalle radio dei tuoi brani"),
+    )
 
     private fun mixFolders(): List<MediaItem> {
         val l = mixLists()
-        return if (l.isEmpty()) listOf(folder("g:mymix", "Il mio mix", "I tuoi gusti mescolati"), folder("g:sugg", "I miei consigli", "Scoperte dalle radio dei tuoi brani"))
+        return if (l.isEmpty()) mixOfMine()
         else l.mapIndexed { i, m -> folder("mx:$i", m.title, m.subtitle) }
     }
 
@@ -198,38 +200,29 @@ class PlaybackService : MediaLibraryService() {
             parentId: String, page: Int, pageSize: Int, params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             val store = app.ytStore
-            fun tracks(list: List<Yt.Item>): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            fun result(items: List<MediaItem>): LibraryResult<ImmutableList<MediaItem>> =
+                LibraryResult.ofItemList(ImmutableList.copyOf(page(items, page, pageSize)), params)
+            fun now(items: List<MediaItem>): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = Futures.immediateFuture(result(items))
+            // l'elenco aperto per ultimo si ricorda: «Riproduci tutto», «Mescola» e il tocco su un brano suonano quello
+            fun trackResult(list: List<Yt.Item>): LibraryResult<ImmutableList<MediaItem>> {
                 lastBrowsed = list
-                return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(page(withActions(list), page, pageSize)), params))
+                return result(withActions(list))
             }
+            fun tracks(list: List<Yt.Item>): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = Futures.immediateFuture(trackResult(list))
             return when {
-                parentId == "root" -> Futures.immediateFuture(
-                    LibraryResult.ofItemList(
-                        ImmutableList.of(
-                            folder("fav", "Preferiti"), folder("pl", "Le tue playlist"), folder("mix", "Mix per te"),
-                            folder("gen", "Generator"), folder("saved", "Salvati"),
-                            folder("dl", "Scaricati"), folder("hist", "Cronologia"),
-                        ).let { base ->
-                            if (app.ytImports.all.isEmpty()) base
-                            else ImmutableList.builder<MediaItem>().add(folder("imp", "Importate")).addAll(base).build()
-                        }, params,
+                parentId == "root" -> now(
+                    listOfNotNull(
+                        if (app.ytImports.all.isEmpty()) null else folder("imp", "Importate"),
+                        folder("fav", "Preferiti"), folder("pl", "Le tue playlist"), folder("mix", "Mix per te"),
+                        folder("gen", "Generator"), folder("saved", "Salvati"),
+                        folder("dl", "Scaricati"), folder("hist", "Cronologia"),
                     )
                 )
                 parentId == "fav" -> tracks(store.favorites)
                 parentId == "hist" -> tracks(store.history)
                 parentId == "dl" -> tracks(YtDownloads.entries.map { it.item })
-                parentId == "imp" -> Futures.immediateFuture(
-                    LibraryResult.ofItemList(
-                        ImmutableList.copyOf(page(app.ytImports.all.map { entryFolder(it.entry) }, page, pageSize)),
-                        params,
-                    )
-                )
-                parentId == "saved" -> Futures.immediateFuture(
-                    LibraryResult.ofItemList(
-                        ImmutableList.copyOf(page(store.saved.map { entryFolder(it) }, page, pageSize)),
-                        params,
-                    )
-                )
+                parentId == "imp" -> now(app.ytImports.all.map { entryFolder(it.entry) })
+                parentId == "saved" -> now(store.saved.map { entryFolder(it) })
                 parentId.startsWith("e:") -> {
                     val id = parentId.removePrefix("e:")
                     val e = store.saved.firstOrNull { it.browseId == id } ?: entryPool[id]
@@ -241,29 +234,18 @@ class PlaybackService : MediaLibraryService() {
                             else YtApi.playlistTracks(id).map { if (it.thumb.isBlank() && !e?.thumb.isNullOrBlank()) it.copy(thumb = e!!.thumb) else it }
                         }.onFailure { AppLog.e("Auto", "Apertura di $id non riuscita", it) }.getOrDefault(emptyList())
                         children[id] = list
-                        lastBrowsed = list
-                        LibraryResult.ofItemList(ImmutableList.copyOf(page(withActions(list), page, pageSize)), params)
+                        trackResult(list)
                     }
                 }
-                parentId == "pl" -> Futures.immediateFuture(
-                    LibraryResult.ofItemList(
-                        ImmutableList.copyOf(page(store.myPlaylists.map { folder("mp:${it.id}", it.name, "${it.items.size} brani", it.items.firstOrNull()?.cover.orEmpty()) }, page, pageSize)),
-                        params,
-                    )
-                )
+                parentId == "pl" -> now(store.myPlaylists.map { folder("mp:${it.id}", it.name, "${it.items.size} brani", it.items.firstOrNull()?.cover.orEmpty()) })
                 parentId.startsWith("mp:") -> tracks(store.myPlaylists.firstOrNull { it.id == parentId.removePrefix("mp:") }?.items.orEmpty())
-                parentId == "mix" -> Futures.immediateFuture(
-                    LibraryResult.ofItemList(ImmutableList.copyOf(page(mixFolders(), page, pageSize)), params)
-                )
+                parentId == "mix" -> now(mixFolders())
                 parentId.startsWith("mx:") -> tracks(mixLists().getOrNull(parentId.removePrefix("mx:").toIntOrNull() ?: -1)?.tracks.orEmpty())
-                parentId == "gen" -> Futures.immediateFuture(
-                    LibraryResult.ofItemList(
-                        ImmutableList.of(
-                            folder("g:top", "Brani top", "I più ascoltati"), folder("g:recent", "Brani recenti", "Quello che hai ascoltato da poco"),
-                            folder("g:never", "Mai sentiti", "Scoperte nuove"), folder("g:mymix", "Il mio mix", "I tuoi gusti mescolati"),
-                            folder("g:sugg", "I miei consigli", "Scoperte dalle radio dei tuoi brani"),
-                        ), params,
-                    )
+                parentId == "gen" -> now(
+                    listOf(
+                        folder("g:top", "Brani top", "I più ascoltati"), folder("g:recent", "Brani recenti", "Quello che hai ascoltato da poco"),
+                        folder("g:never", "Mai sentiti", "Scoperte nuove"),
+                    ) + mixOfMine()
                 )
                 parentId.startsWith("g:") -> later {
                     // si genera a ogni apertura: la lista cambia e non resta vecchia
@@ -272,15 +254,11 @@ class PlaybackService : MediaLibraryService() {
                         "sugg" -> YtGenerator.Mode.Suggestions; else -> YtGenerator.Mode.MyMix
                     }
                     val list = runCatching {
-                        YtGenerator.generate(mode, YtGenerator.Input(
-                            plays = store.plays, history = store.history, favorites = store.favorites, skips = store.skips, dislikes = store.dislikes,
-                            count = if (mode == YtGenerator.Mode.Suggestions) 35 else 30,
-                        ))
+                        YtGenerator.generate(mode, YtGenerator.Input(store, count = if (mode == YtGenerator.Mode.Suggestions) 35 else 30))
                     }.onFailure { AppLog.e("Auto", "Generator $mode non riuscito", it) }.getOrDefault(emptyList())
-                    lastBrowsed = list
-                    LibraryResult.ofItemList(ImmutableList.copyOf(page(withActions(list), page, pageSize)), params)
+                    trackResult(list)
                 }
-                else -> Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params))
+                else -> now(emptyList())
             }
         }
 
@@ -299,7 +277,7 @@ class PlaybackService : MediaLibraryService() {
                 val playlists = entries(Yt.Kind.Playlists, 6)
                 val albums = entries(Yt.Kind.Albums, 4)
                 val artists = entries(Yt.Kind.Artists, 3)
-                fun <T> got(f: java.util.concurrent.Future<List<T>>) = runCatching { f.get() }.getOrDefault(emptyList())
+                fun <T> got(f: Future<List<T>>) = runCatching { f.get() }.getOrDefault(emptyList())
                 val imported = app.ytImports.all.map { it.entry }.filter { it.title.contains(query, ignoreCase = true) }.take(4)
                 val folders = (imported + got(playlists) + got(albums) + got(artists)).distinctBy { it.browseId }.map { entryFolder(it) }
                 val list = got(songs)

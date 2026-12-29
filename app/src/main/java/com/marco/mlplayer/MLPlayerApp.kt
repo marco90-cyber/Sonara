@@ -1,15 +1,33 @@
 package com.marco.mlplayer
 
+import android.app.Activity
 import android.app.Application
+import android.net.ConnectivityManager
+import android.os.Bundle
 import com.marco.mlplayer.audio.AudioEngine
+import com.marco.mlplayer.connect.Connect
 import com.marco.mlplayer.data.Library
+import com.marco.mlplayer.data.Region
 import com.marco.mlplayer.data.Settings
 import com.marco.mlplayer.feedback.Feedback
 import com.marco.mlplayer.ui.AppEnv
 import com.marco.mlplayer.util.AppLog
+import com.marco.mlplayer.yt.AutoFix
+import com.marco.mlplayer.yt.ImportRunner
+import com.marco.mlplayer.yt.ImportScheduler
+import com.marco.mlplayer.yt.Yt
+import com.marco.mlplayer.yt.YtApi
+import com.marco.mlplayer.yt.YtBackup
+import com.marco.mlplayer.yt.YtDownloads
+import com.marco.mlplayer.yt.YtImports
+import com.marco.mlplayer.yt.YtOverrides
+import com.marco.mlplayer.yt.YtStore
+import com.marco.mlplayer.yt.potoken.BotGuardTokenGenerator
+import com.marco.mlplayer.yt.potoken.SonaraPoTokenProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
 
 class MLPlayerApp : Application() {
 
@@ -23,16 +41,16 @@ class MLPlayerApp : Application() {
         private set
     lateinit var feedback: Feedback
         private set
-    lateinit var ytStore: com.marco.mlplayer.yt.YtStore
+    lateinit var ytStore: YtStore
         private set
-    lateinit var ytImports: com.marco.mlplayer.yt.YtImports
+    lateinit var ytImports: YtImports
         private set
 
     /** Applica il paese dei consigliati (scelto o rilevato da dove ci si trova) a YouTube Music e alle ricerche. */
     fun applyRegion() {
-        val c = com.marco.mlplayer.data.Region.effective(settings.region, this)
-        com.marco.mlplayer.yt.YtApi.country = c
-        com.marco.mlplayer.yt.Yt.setCountry(c)
+        val c = Region.effective(settings.region, this)
+        YtApi.country = c
+        Yt.setCountry(c)
         AppLog.i("Paese", "Consigliati per: $c")
     }
 
@@ -45,38 +63,38 @@ class MLPlayerApp : Application() {
         settings = Settings(this)
         AppLog.verbose = settings.verboseLog
         library = Library(this)
-        ytStore = com.marco.mlplayer.yt.YtStore(this)
+        ytStore = YtStore(this)
         // token anti-bot di BotGuard (copiati da LastWave) per NewPipeExtractor
-        com.marco.mlplayer.yt.potoken.BotGuardTokenGenerator.initialize(this)
-        org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
-            .setPoTokenProvider(com.marco.mlplayer.yt.potoken.SonaraPoTokenProvider())
-        ytImports = com.marco.mlplayer.yt.YtImports(this)
+        BotGuardTokenGenerator.initialize(this)
+        YoutubeStreamExtractor
+            .setPoTokenProvider(SonaraPoTokenProvider())
+        ytImports = YtImports(this)
         applyRegion()
-        com.marco.mlplayer.yt.YtOverrides.init(this)
-        com.marco.mlplayer.yt.AutoFix.enabled = { settings.autoFix }
-        com.marco.mlplayer.yt.AutoFix.init(this)
-        com.marco.mlplayer.yt.YtDownloads.init(this)
-        com.marco.mlplayer.yt.YtBackup.init(this)
-        val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
+        YtOverrides.init(this)
+        AutoFix.enabled = { settings.autoFix }
+        AutoFix.init(this)
+        YtDownloads.init(this)
+        YtBackup.init(this)
+        val connectivity = getSystemService(ConnectivityManager::class.java)
         // con i dati mobili (o una rete a consumo) vale la qualità scelta per i dati, altrimenti quella del Wi-Fi
-        com.marco.mlplayer.yt.Yt.qualityProvider = {
+        Yt.qualityProvider = {
             if (runCatching { connectivity.isActiveNetworkMetered }.getOrDefault(false)) settings.qualityMobile else settings.qualityWifi
         }
         // l'app è visibile se almeno un'activity è avviata: a importazione finita in background si avvisa con una notifica
-        registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+        registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             private var started = 0
-            override fun onActivityStarted(activity: android.app.Activity) { started++; com.marco.mlplayer.yt.ImportRunner.visible = true }
-            override fun onActivityStopped(activity: android.app.Activity) { started--; com.marco.mlplayer.yt.ImportRunner.visible = started > 0 }
-            override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
-            override fun onActivityResumed(activity: android.app.Activity) {}
-            override fun onActivityPaused(activity: android.app.Activity) {}
-            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
-            override fun onActivityDestroyed(activity: android.app.Activity) {}
+            override fun onActivityStarted(activity: Activity) { started++; ImportRunner.visible = true }
+            override fun onActivityStopped(activity: Activity) { started--; ImportRunner.visible = started > 0 }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
         })
-        com.marco.mlplayer.yt.ImportScheduler.apply(this)
+        ImportScheduler.apply(this)
         feedback = Feedback(this, settings)
         engine = AudioEngine(this, settings, library)
         engine.connectService()
-        com.marco.mlplayer.connect.Connect.init(this)
+        Connect.init(this)
     }
 }

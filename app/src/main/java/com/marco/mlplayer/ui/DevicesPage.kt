@@ -1,5 +1,6 @@
 package com.marco.mlplayer.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -16,11 +17,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -49,6 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,13 +60,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,7 +80,9 @@ import com.marco.mlplayer.connect.Connect
 import com.marco.mlplayer.connect.FoundPc
 import com.marco.mlplayer.connect.PairedPc
 import com.marco.mlplayer.connect.RemoteState
+import com.marco.mlplayer.connect.Selective
 import com.marco.mlplayer.connect.SyncMode
+import com.marco.mlplayer.connect.TransferRequest
 import com.marco.mlplayer.connect.Transfers
 import com.marco.mlplayer.util.mmss
 import com.marco.mlplayer.yt.Yt
@@ -278,22 +288,22 @@ fun DevicesPage(env: AppEnv) {
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DeviceRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, selected: Boolean,
+    icon: ImageVector, title: String, sub: String, selected: Boolean,
     menu: (@Composable (close: () -> Unit) -> Unit)? = null, onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val haptic = LocalHapticFeedback.current
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                 .background(if (selected) cs.primaryContainer else cs.surfaceContainer)
                 .combinedClickable(
                     onClick = onClick,
-                    onLongClick = if (menu == null) null else ({ haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); open = true }),
+                    onLongClick = if (menu == null) null else ({ haptic.performHapticFeedback(HapticFeedbackType.LongPress); open = true }),
                 ).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -389,23 +399,23 @@ private fun Confirm(title: String, text: String, ok: String, onDismiss: () -> Un
 
 /** «Scegli cosa passare»: voci intere, le playlist una per una e, se serve, se tenere o sostituire quello che c'è già. */
 @Composable
-fun TransferPicker(req: com.marco.mlplayer.connect.TransferRequest) {
-    val cat = remember(req) { com.marco.mlplayer.connect.Selective.catalog(req.data) }
+fun TransferPicker(req: TransferRequest) {
+    val cat = remember(req) { Selective.catalog(req.data) }
     var favorites by remember(req) { mutableStateOf(cat.favorites > 0) }
     var saved by remember(req) { mutableStateOf(cat.saved > 0) }
     var taste by remember(req) { mutableStateOf(cat.hasTaste) }
     var sources by remember(req) { mutableStateOf(cat.sources > 0) }
-    val playlists = remember(req) { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(cat.playlists.map { it.id }) } }
-    val imports = remember(req) { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(cat.imports.map { it.id }) } }
+    val playlists = remember(req) { mutableStateListOf<String>().apply { addAll(cat.playlists.map { it.id }) } }
+    val imports = remember(req) { mutableStateListOf<String>().apply { addAll(cat.imports.map { it.id }) } }
     var replace by remember(req) { mutableStateOf(false) }
-    val selection = com.marco.mlplayer.connect.Selective.Selection(favorites, saved, taste, sources, playlists.toSet(), imports.toSet())
+    val selection = Selective.Selection(favorites, saved, taste, sources, playlists.toSet(), imports.toSet())
     val everything = favorites == (cat.favorites > 0) && saved == (cat.saved > 0) && taste == cat.hasTaste && sources == (cat.sources > 0) &&
         playlists.size == cat.playlists.size && imports.size == cat.imports.size
 
     @Composable
     fun Check(text: String, on: Boolean, change: (Boolean) -> Unit) {
         Row(Modifier.fillMaxWidth().clickable { change(!on) }, verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.Checkbox(on, { change(it) })
+            Checkbox(on, { change(it) })
             Text(text, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -414,7 +424,7 @@ fun TransferPicker(req: com.marco.mlplayer.connect.TransferRequest) {
         onDismissRequest = req.onCancel,
         title = { Text(req.title) },
         text = {
-            if (cat.isEmpty) Text("Qui non c'è niente da scegliere.") else Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            if (cat.isEmpty) Text("Qui non c'è niente da scegliere.") else Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(req.intro, style = MaterialTheme.typography.bodyMedium)
                 Check("Seleziona tutto", everything) { on ->
                     favorites = on && cat.favorites > 0; saved = on && cat.saved > 0; taste = on && cat.hasTaste; sources = on && cat.sources > 0
@@ -436,10 +446,10 @@ fun TransferPicker(req: com.marco.mlplayer.connect.TransferRequest) {
                 if (req.askMode) {
                     Text("Con quello che hai già", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Row(Modifier.fillMaxWidth().clickable { replace = false }, verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.RadioButton(!replace, { replace = false }); Text("Tieni quello che ho già e aggiungi")
+                        RadioButton(!replace, { replace = false }); Text("Tieni quello che ho già e aggiungi")
                     }
                     Row(Modifier.fillMaxWidth().clickable { replace = true }, verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.RadioButton(replace, { replace = true }); Text("Sostituisci quello che ho con questo")
+                        RadioButton(replace, { replace = true }); Text("Sostituisci quello che ho con questo")
                     }
                 }
             }

@@ -18,10 +18,13 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.audio.AudioSink
 import com.decent.usbaudio.UsbAudioDevice
 import com.decent.usbaudio.UsbAudioStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 /**
  * Sessione (da LastWave, GPL-3.0) attorno the decent-player usbdevfs driver (MIT).
@@ -80,7 +83,7 @@ class ExclusiveUsbOutput(
     /** Fork setting: never let the DAC's Feature Unit own the listening level. */
     @Volatile private var forceSoftwareVolume = false
 
-    private val sessionBlockedDevices = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val sessionBlockedDevices = ConcurrentHashMap<String, String>()
     @Volatile private var currentDeviceKey: String? = null
 
     private val audioManager: AudioManager? =
@@ -164,11 +167,11 @@ class ExclusiveUsbOutput(
         val is441 = sourceHz % 44100 == 0
         val is48 = sourceHz % 48000 == 0
         val sameFamily = supported.filter { (is441 && it % 44100 == 0) || (is48 && it % 48000 == 0) }
-        sameFamily.minByOrNull { kotlin.math.abs(it - sourceHz) }?.let { return it }
+        sameFamily.minByOrNull { abs(it - sourceHz) }?.let { return it }
         // 4. Highest high-res rate <= sourceHz (e.g. 96 kHz or 48 kHz)
         val belowOrEqual = supported.filter { it <= sourceHz }
         belowOrEqual.maxOrNull()?.let { return it }
-        return supported.minByOrNull { kotlin.math.abs(it - sourceHz) }
+        return supported.minByOrNull { abs(it - sourceHz) }
     }
 
     fun framesWritten(): Long = stream?.framesWritten ?: 0L
@@ -197,7 +200,7 @@ class ExclusiveUsbOutput(
         if (stream < ATTACH_MAX_PIN_GAIN) ignoreStreamMusicMax = false
         val next = stream
         if (lastAppliedCombined.isFinite() &&
-            kotlin.math.abs(next - listeningGain) < 1e-4f
+            abs(next - listeningGain) < 1e-4f
         ) {
             listeningGain = next
             return
@@ -311,9 +314,9 @@ class ExclusiveUsbOutput(
     }
 
     fun getCurrentPositionUs(): Long {
-        val running = stream ?: return androidx.media3.exoplayer.audio.AudioSink.CURRENT_POSITION_NOT_SET
+        val running = stream ?: return AudioSink.CURRENT_POSITION_NOT_SET
         if (!active || configuredRateHz <= 0 || startMediaTimeNeedsInit) {
-            return androidx.media3.exoplayer.audio.AudioSink.CURRENT_POSITION_NOT_SET
+            return AudioSink.CURRENT_POSITION_NOT_SET
         }
         val frames = (running.framesWritten - mediaTimeBaseFrames).coerceAtLeast(0L)
         return startMediaTimeUs + frames * C.MICROS_PER_SECOND / configuredRateHz
@@ -732,7 +735,7 @@ class ExclusiveUsbOutput(
 
     private fun applyVolumeLocked() {
         val combined = (listeningGain * pendingVolume).coerceIn(0f, 1f)
-        val unchanged = lastAppliedCombined.isFinite() && kotlin.math.abs(combined - lastAppliedCombined) < 1e-4f
+        val unchanged = lastAppliedCombined.isFinite() && abs(combined - lastAppliedCombined) < 1e-4f
         if (hardwareVolume) {
             softwareGainValue = 1f
             if (!unchanged) {

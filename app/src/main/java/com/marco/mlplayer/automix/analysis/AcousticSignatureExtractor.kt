@@ -5,20 +5,21 @@ package com.marco.mlplayer.automix.analysis
 import android.content.Context
 import android.os.Process
 import com.marco.mlplayer.automix.PlayableTrack
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.yt.Yt
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
-import com.marco.mlplayer.util.AppLog
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Decodes and analyses the intro and outro of a stream once, off the main
@@ -68,7 +69,7 @@ class AcousticSignatureExtractor(
                     markFailed(key, input)
                 }
             } catch (error: Throwable) {
-                if (error is kotlinx.coroutines.CancellationException) throw error
+                if (error is CancellationException) throw error
                 AppLog.w(TAG, "Analisi di '${track.title}' non riuscita", error)
                 markFailed(key, input)
             } finally {

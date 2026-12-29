@@ -9,19 +9,25 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.marco.mlplayer.automix.PlayableTrack
-import com.marco.mlplayer.util.AppLog
-import com.marco.mlplayer.automix.analysis.AcousticSignatureExtractor
 import com.marco.mlplayer.automix.analysis.AcousticSignature
+import com.marco.mlplayer.automix.analysis.AcousticSignatureExtractor
 import com.marco.mlplayer.automix.analysis.AnalysisInput
 import com.marco.mlplayer.automix.analysis.WindowAnalysis
 import com.marco.mlplayer.automix.api.AutoMixPreferences
 import com.marco.mlplayer.automix.api.AutoMixSettings
-import com.marco.mlplayer.automix.api.MixShape
 import com.marco.mlplayer.automix.api.BlendPhase
 import com.marco.mlplayer.automix.api.DeckBlendTelemetry
 import com.marco.mlplayer.automix.api.MixDeckView
+import com.marco.mlplayer.automix.api.MixShape
 import com.marco.mlplayer.automix.api.MixView
 import com.marco.mlplayer.automix.api.TrackChromeSummary
+import com.marco.mlplayer.automix.api.TransitionStyle
+import com.marco.mlplayer.util.AppLog
+import com.marco.mlplayer.yt.YtOverrides
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,10 +39,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 /**
  * Sole owner of an AutoMix transition: analysis requests, the plan, the
@@ -296,7 +298,7 @@ class DualDeckTransportCoordinator(
             cueInMs = plan.cueInMs,
             overlapMs = minOf(left, LATE_FADE_MS),
             shape = MixShape.EQUAL_POWER,
-            style = com.marco.mlplayer.automix.api.TransitionStyle.PERCEPTUAL_FADE,
+            style = TransitionStyle.PERCEPTUAL_FADE,
         )
         decision = late
         return late
@@ -868,6 +870,6 @@ class DualDeckTransportCoordinator(
         /** One stream, one analysis: the cache key the player itself uses, else the media id. */
         fun analysisKey(item: MediaItem): String = item.localConfiguration?.customCacheKey
             // con «Cambia sorgente» l'audio è di un altro video: l'analisi segue quello
-            ?: com.marco.mlplayer.yt.YtOverrides.target(item.mediaId.removePrefix("yt_"))
+            ?: YtOverrides.target(item.mediaId.removePrefix("yt_"))
     }
 }

@@ -2,14 +2,12 @@ package com.marco.mlplayer.ai
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.PowerManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
-import okhttp3.Request
 import com.marco.mlplayer.audio.LyricsAiService
 import com.marco.mlplayer.data.Track
 import com.marco.mlplayer.lyrics.LLine
@@ -18,15 +16,18 @@ import com.marco.mlplayer.lyrics.Lyrics
 import com.marco.mlplayer.ui.AppEnv
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.Net
+import com.marco.mlplayer.util.RangeDownload
 import com.marco.mlplayer.yt.Yt
 import com.marco.mlplayer.yt.YtDownloads
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * Genera il testo di un brano che non ce l'ha: ascolta l'audio con Whisper (offline, sul telefono)
@@ -102,15 +103,14 @@ object LyricsAi {
                 }
                 // audio del brano: scaricato, file locale o flusso di YouTube
                 state = State.Working(t.id, "Leggo l'audio", 0)
-                val pcm = if (t.uri.startsWith("yt:")) {
-                    val dl = YtDownloads.fileUri(t.uri.removePrefix("yt:"))
-                    if (dl != null) PcmDecoder.decode(app, dl, null, { state = State.Working(t.id, "Leggo l'audio", it) }, { stop })
-                    else {
-                        tmp = File(app.cacheDir, "testo_ai_input.bin")
-                        fetchStream(t.uri, tmp) { state = State.Working(t.id, "Scarico l'audio", it) }
-                        PcmDecoder.decode(app, null, tmp, { state = State.Working(t.id, "Leggo l'audio", it) }, { stop })
-                    }
-                } else PcmDecoder.decode(app, Uri.parse(t.uri), null, { state = State.Working(t.id, "Leggo l'audio", it) }, { stop })
+                val onRead: (Int) -> Unit = { state = State.Working(t.id, "Leggo l'audio", it) }
+                val downloaded = YtDownloads.fileUri(t.uri.removePrefix("yt:"))
+                val pcm = if (downloaded != null) PcmDecoder.decode(app, downloaded, null, onRead) { stop }
+                else {
+                    val input = File(app.cacheDir, "testo_ai_input.bin").also { tmp = it }
+                    fetchStream(t.uri, input) { state = State.Working(t.id, "Scarico l'audio", it) }
+                    PcmDecoder.decode(app, null, input, onRead) { stop }
+                }
                 if (stop) throw CancellationException()
                 if (pcm.size < 16_000) error("Audio troppo corto")
 
@@ -140,7 +140,7 @@ object LyricsAi {
                 state = State.Idle
             } catch (e: Throwable) {
                 AppLog.e(TAG, "Generazione del testo non riuscita", e)
-                state = State.Failed(t.id, if (e is java.io.IOException) "Connessione interrotta, riprova" else e.message ?: "Non riuscito")
+                state = State.Failed(t.id, if (e is IOException) "Connessione interrotta, riprova" else e.message ?: "Non riuscito")
             } finally {
                 tmp?.delete()
                 runCatching { if (wl.isHeld) wl.release() }
@@ -219,7 +219,7 @@ object LyricsAi {
                 var done = base
                 var last = -1
                 c.inputStream.use { i ->
-                    java.io.FileOutputStream(part, resumed).use { o ->
+                    FileOutputStream(part, resumed).use { o ->
                         val buf = ByteArray(64 * 1024)
                         while (true) {
                             if (stop) throw CancellationException()
@@ -235,7 +235,7 @@ object LyricsAi {
                     }
                 }
                 break
-            } catch (e: java.io.IOException) {
+            } catch (e: IOException) {
                 if (++attempt >= 6) throw e
                 AppLog.w(TAG, "Download interrotto, riprovo ($attempt)", e)
                 Thread.sleep(2_000L * attempt)
@@ -250,46 +250,8 @@ object LyricsAi {
      */
     private fun fetchStream(videoUri: String, dest: File, onPct: (Int) -> Unit) {
         val res = Yt.resolve(videoUri.removePrefix("yt:"), preferMp4 = true, quality = 2)   // il più leggero: Whisper lavora a 16 kHz mono
-        var pos = 0L
-        var total = -1L
-        val buf = ByteArray(64 * 1024)
         dest.outputStream().use { out ->
-            while (total < 0 || pos < total) {
-                var attempt = 0
-                while (true) {
-                    if (stop) throw CancellationException()
-                    try {
-                        val req = Request.Builder().url(res.url)
-                            .header("Range", "bytes=$pos-${pos + 4L * 1024 * 1024 - 1}")
-                            .header("User-Agent", Net.BROWSER_UA)
-                            .build()
-                        Net.client.newCall(req).execute().use { r ->
-                            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
-                            if (total < 0) {
-                                total = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
-                                    ?: r.body?.contentLength()?.takeIf { it > 0 } ?: throw java.io.IOException("Dimensione sconosciuta")
-                            }
-                            val input = (r.body ?: throw java.io.IOException("Risposta vuota")).byteStream()
-                            var got = 0L
-                            while (true) {
-                                if (stop) throw CancellationException()
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                out.write(buf, 0, n)
-                                got += n
-                                pos += n
-                                onPct((pos * 100 / total).toInt().coerceIn(0, 99))
-                            }
-                            if (got <= 0) throw java.io.IOException("Flusso interrotto")
-                        }
-                        break
-                    } catch (e: java.io.IOException) {
-                        if (++attempt >= 4) throw e
-                        AppLog.w(TAG, "Blocco audio interrotto, riprovo ($attempt)", e)
-                        Thread.sleep(1_500L * attempt)
-                    }
-                }
-            }
+            RangeDownload.run(Net.client, res.url, out, check = { if (stop) throw CancellationException() }, onPercent = onPct)
         }
     }
 }

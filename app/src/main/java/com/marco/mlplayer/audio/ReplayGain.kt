@@ -3,6 +3,7 @@ package com.marco.mlplayer.audio
 import androidx.annotation.OptIn
 import androidx.media3.common.Metadata
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.extractor.metadata.flac.VorbisComment
 import androidx.media3.extractor.metadata.id3.InternalFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import kotlin.math.log10
@@ -56,7 +57,7 @@ object ReplayGain {
         var info = Info()
         for (i in 0 until metadata.length()) {
             when (val e = metadata.get(i)) {
-                is androidx.media3.extractor.metadata.flac.VorbisComment -> info = apply(info, e.key, e.value)
+                is VorbisComment -> info = apply(info, e.key, e.value)
                 is TextInformationFrame -> if (e.id == "TXXX" && e.description != null && e.values.isNotEmpty()) {
                     info = apply(info, e.description!!, e.values[0])
                 }

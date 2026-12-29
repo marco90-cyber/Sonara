@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.History
@@ -35,7 +37,6 @@ import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,13 +71,13 @@ import com.marco.mlplayer.yt.YtGenerator
 import com.marco.mlplayer.yt.YtGenerator.Mode
 import com.marco.mlplayer.yt.YtGenerator.Period
 import com.marco.mlplayer.yt.YtTaste
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** Nome, descrizione e icona di ogni modalità (come nel Generator di LastWave). */
 private class ModeInfo(val label: String, val sub: String, val icon: ImageVector)
@@ -136,8 +137,7 @@ fun GeneratorPage(env: AppEnv, onBack: () -> Unit) {
             text = { OutlinedTextField(value = saveName, onValueChange = { saveName = it }, singleLine = true, label = { Text("Nome") }) },
             confirmButton = {
                 TextButton(onClick = {
-                    val p = st.createPlaylist(saveName.ifBlank { info(res.first).label })
-                    res.second.forEach { st.addToPlaylist(p.id, it) }
+                    val p = st.createPlaylist(saveName.ifBlank { info(res.first).label }, res.second)
                     env.message = "Playlist «${p.name}» creata: ${res.second.size} brani"
                     saving = false
                 }) { Text("Salva") }
@@ -159,8 +159,7 @@ fun GeneratorPage(env: AppEnv, onBack: () -> Unit) {
         val m = mode ?: return
         busy = true; error = null; progress = ""
         val input = YtGenerator.Input(
-            plays = st.plays, history = st.history, favorites = st.favorites, skips = st.skips, dislikes = st.dislikes,
-            seed = seed, artist = artist.trim().takeIf { it.isNotBlank() },
+            st, seed = seed, artist = artist.trim().takeIf { it.isNotBlank() },
             genre = genre ?: tag.trim().takeIf { it.isNotBlank() }?.let { FavGenres.Genre("custom", it, it) },
             period = period, count = if (m == Mode.Suggestions) SUGGESTIONS_COUNT else count.toInt(),
         )
@@ -193,7 +192,7 @@ fun GeneratorPage(env: AppEnv, onBack: () -> Unit) {
                 }
             }
         }
-        LazyColumn(Modifier.weight(1f), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(Mode.entries.toList()) { m ->
                 val i = info(m)
                 val sel = mode == m
@@ -204,7 +203,7 @@ fun GeneratorPage(env: AppEnv, onBack: () -> Unit) {
                         env.feedback.tapScreen()
                         mode = m
                         error = null
-                        if (m == Mode.Radio && seed == null) seed = env.engine.currentTrack?.let { com.marco.mlplayer.yt.Yt.itemOf(it) }
+                        if (m == Mode.Radio && seed == null) seed = env.engine.currentTrack?.let { Yt.itemOf(it) }
                     },
                 ) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

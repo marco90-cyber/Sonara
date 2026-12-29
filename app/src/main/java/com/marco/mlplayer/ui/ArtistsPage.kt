@@ -1,12 +1,16 @@
 package com.marco.mlplayer.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,22 +23,21 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,10 +49,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.marco.mlplayer.util.AppLog
+import com.marco.mlplayer.util.interleave
 import com.marco.mlplayer.yt.FavArtists
 import com.marco.mlplayer.yt.FavGenres
 import com.marco.mlplayer.yt.Yt
+import com.marco.mlplayer.yt.YtApi
 import com.marco.mltheme.MLSettingsScaffold
+import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,11 +90,7 @@ internal fun ArtistPicker(env: AppEnv) {
         // niente raccolte travestite da artista: via i nomi che contengono il genere stesso o parole da playlist
         val bad = genres.flatMap { g -> g.label.lowercase().split(' ', '/', '&', '-').filter { w -> w.length >= 4 } } +
             listOf("best of", "playlist", "mix", "hits", "radio", "official", "compilation", "various", "top ")
-        val mixed = ArrayList<Yt.Entry>()
-        for (i in 0 until (lists.maxOfOrNull { it.size } ?: 0)) for (l in lists) l.getOrNull(i)?.let { e ->
-            val t = e.title.lowercase()
-            if (bad.none { b -> t.contains(b) }) mixed.add(e)
-        }
+        val mixed = interleave(lists).filter { e -> e.title.lowercase().let { t -> bad.none { t.contains(it) } } }
         suggested = mixed.distinctBy { it.browseId }.take(60)   // tanti: quando ne scegli uno, ne compaiono altri al suo posto
         loading = false
     }
@@ -100,7 +102,7 @@ internal fun ArtistPicker(env: AppEnv) {
         if (todo.isEmpty()) return@LaunchedEffect
         val got = withContext(Dispatchers.IO) {
             todo.associateWith { id ->
-                runCatching { com.marco.mlplayer.yt.YtApi.similarArtists(id) }
+                runCatching { YtApi.similarArtists(id) }
                     .onFailure { AppLog.w("Artisti", "Simili non riusciti: ${it.message}") }
                     .getOrDefault(emptyList())
             }
@@ -114,7 +116,7 @@ internal fun ArtistPicker(env: AppEnv) {
         found = withContext(Dispatchers.IO) { runCatching { Yt.searchEntries(q, Yt.Kind.Artists, 1).take(12) }.getOrDefault(emptyList()) }
         searching = false
     }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     var seed by remember { mutableStateOf(0) }
     val dismissed = s.dismissedArtists.split(',').filter { it.isNotBlank() }.toSet()
 
@@ -133,20 +135,17 @@ internal fun ArtistPicker(env: AppEnv) {
             ArtistGrid(env, chosen)
         }
         // prima i simili agli ultimi scelti (a turno), poi quelli dei generi
-        val fromChosen = ArrayList<Yt.Entry>().also { out ->
-            val lists = chosenIds.reversed().mapNotNull { similar[it] }
-            for (i in 0 until (lists.maxOfOrNull { it.size } ?: 0)) for (l in lists) l.getOrNull(i)?.let { out.add(it) }
-        }
+        val fromChosen = interleave(chosenIds.reversed().mapNotNull { similar[it] })
         // con artisti scelti: solo i loro simili (i generi servono per partire); senza, quelli dei generi
         val pool = if (found != null) found!! else if (fromChosen.isNotEmpty()) fromChosen else suggested
         var shown = pool.filter { e -> chosen.none { it.browseId == e.browseId } && e.browseId !in dismissed }
             .distinctBy { it.browseId }
-        if (found == null && seed > 0) shown = shown.shuffled(kotlin.random.Random(seed))
+        if (found == null && seed > 0) shown = shown.shuffled(Random(seed))
         shown = shown.take(30)
         if (searching || (found == null && loading)) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else if (shown.isNotEmpty()) {
-            androidx.compose.foundation.layout.Row(
+            Row(
                 Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -156,7 +155,7 @@ internal fun ArtistPicker(env: AppEnv) {
                 )
                 if (found == null) TextButton(onClick = { seed = seed + 1 }) {
                     Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp))
-                    androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text("Aggiorna proposte")
                 }
             }

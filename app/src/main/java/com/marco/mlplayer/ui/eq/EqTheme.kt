@@ -1,5 +1,6 @@
 package com.marco.mlplayer.ui.eq
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -48,7 +49,7 @@ object Ml {
     val outline: Color get() = palette.outline
     val outlineVariant: Color get() = palette.outlineVariant
 
-    fun fromScheme(s: androidx.compose.material3.ColorScheme, amoled: Boolean) = MlPalette(
+    fun fromScheme(s: ColorScheme, amoled: Boolean) = MlPalette(
         background = if (amoled) Color.Black else s.surface,
         panel = if (amoled) lerp(s.surfaceContainerLowest, Color.Black, 0.5f) else s.surfaceContainer,
         chip = if (amoled) s.surfaceContainer else s.surfaceContainerHighest,

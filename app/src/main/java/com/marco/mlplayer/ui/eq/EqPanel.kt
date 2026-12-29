@@ -1,50 +1,38 @@
 package com.marco.mlplayer.ui.eq
 
-import com.marco.mlplayer.ui.AppEnv
-import com.marco.mlplayer.ui.Overlay
-import com.marco.mlplayer.ui.Knob
-
 import android.net.Uri
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.PushPin as PushPinOutlined
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,28 +41,45 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.marco.mlplayer.audio.DspInfo
 import com.marco.mlplayer.audio.DspSettings
 import com.marco.mlplayer.audio.EqPart
 import com.marco.mlplayer.audio.GraphicPresets
 import com.marco.mlplayer.audio.Modes
 import com.marco.mlplayer.audio.PresetText
 import com.marco.mlplayer.audio.ReplayGain
+import com.marco.mlplayer.ui.AppEnv
+import com.marco.mlplayer.ui.Knob
+import com.marco.mlplayer.ui.Overlay
 import com.marco.mlplayer.util.AppLog
-import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.log10
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import androidx.compose.material.icons.outlined.PushPin as PushPinOutlined
 
 /**
  * Equalizzatore (stesso motore e stesse schede di MLEqualizer). [header] = barra in alto dell'app
@@ -245,7 +250,7 @@ fun EqPanel(env: AppEnv, appName: String, header: @Composable () -> Unit = {}) {
 @Composable
 private fun ModCard(
     env: AppEnv, m: ModInfo, subtitle: String = m.sub, onOpen: (() -> Unit)? = null,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     // con AutoEQ acceso i moduli che cambiano il suono restano spenti e non si possono accendere
     val locked = env.settings.dsp.autoEqOn && m.key in AUTOEQ_LOCKED
@@ -348,7 +353,7 @@ private fun GraphicContent(env: AppEnv, s: DspSettings, onSave: () -> Unit, onIm
 private fun PresetRow(env: AppEnv, s: DspSettings) {
     val settings = env.settings
     var confirmDelete by remember { mutableStateOf<String?>(null) }
-    fun matches(p: EqPart) = s.freqs.indices.all { i -> kotlin.math.abs(s.graphic.getOrElse(i) { 0f } - p.gainAt(s.freqs[i])) < 0.05f }
+    fun matches(p: EqPart) = s.freqs.indices.all { i -> abs(s.graphic.getOrElse(i) { 0f } - p.gainAt(s.freqs[i])) < 0.05f }
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -378,7 +383,7 @@ private fun PresetRow(env: AppEnv, s: DspSettings) {
 }
 
 @Composable
-private fun GainColumn(label: String, value: Float, range: Float, applied: Float?, color: androidx.compose.ui.graphics.Color, modifier: Modifier, onChange: (Float) -> Unit, onReset: () -> Unit) {
+private fun GainColumn(label: String, value: Float, range: Float, applied: Float?, color: Color, modifier: Modifier, onChange: (Float) -> Unit, onReset: () -> Unit) {
     Column(modifier.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(fmt1(value), color = Ml.text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         VerticalGain(value, range, color, onChange, onReset, Modifier.weight(1f).fillMaxWidth())
@@ -389,7 +394,7 @@ private fun GainColumn(label: String, value: Float, range: Float, applied: Float
 
 /** Cursore verticale: trascinamento relativo (non salta dove si tocca), passi da 0,5 dB, doppio tocco = 0. */
 @Composable
-private fun VerticalGain(value: Float, range: Float, color: androidx.compose.ui.graphics.Color, onChange: (Float) -> Unit, onReset: () -> Unit, modifier: Modifier) {
+private fun VerticalGain(value: Float, range: Float, color: Color, onChange: (Float) -> Unit, onReset: () -> Unit, modifier: Modifier) {
     val change = rememberUpdatedState(onChange)
     val reset = rememberUpdatedState(onReset)
     val cur = rememberUpdatedState(value)
@@ -457,7 +462,7 @@ private fun AnalogBassCard(env: AppEnv, s: DspSettings, m: ModInfo) {
         LabeledSlider("Drive", s.analogDrive, 0f..1f, fmtPct(s.analogDrive)) { v -> st.updateDsp { it.copy(analogDrive = v) } }
         val freqs = listOf(20f, 30f, 60f, 100f)
         Text("Frequenza Pultec", color = Ml.text, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-        Choices(freqs.map { "${it.roundToInt()} Hz" }, freqs.indexOfFirst { kotlin.math.abs(it - s.analogFreq) < 0.5f }) { i -> st.updateDsp { it.copy(analogFreq = freqs[i]) } }
+        Choices(freqs.map { "${it.roundToInt()} Hz" }, freqs.indexOfFirst { abs(it - s.analogFreq) < 0.5f }) { i -> st.updateDsp { it.copy(analogFreq = freqs[i]) } }
     }
 }
 
@@ -486,8 +491,8 @@ private fun StereoCard(env: AppEnv, s: DspSettings, m: ModInfo) {
         Text("Surround+", color = Ml.text, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
         Choices(Modes.surround, s.surroundMode) { i -> st.updateDsp { it.copy(surroundMode = i) } }
         val bal = s.balance
-        LabeledSlider("Bilanciamento", bal, -1f..1f, when { kotlin.math.abs(bal) < 0.01f -> "Centro"; bal < 0 -> "S ${(-bal * 100).roundToInt()}%"; else -> "D ${(bal * 100).roundToInt()}%" }) { v ->
-            st.updateDsp { it.copy(balance = if (kotlin.math.abs(v) < 0.03f) 0f else v) }
+        LabeledSlider("Bilanciamento", bal, -1f..1f, when { abs(bal) < 0.01f -> "Centro"; bal < 0 -> "S ${(-bal * 100).roundToInt()}%"; else -> "D ${(bal * 100).roundToInt()}%" }) { v ->
+            st.updateDsp { it.copy(balance = if (abs(v) < 0.03f) 0f else v) }
         }
         LabeledSlider("Espansione", s.expand, 0f..1f, fmtPct(s.expand)) { v -> st.updateDsp { it.copy(expand = v, mono = false) } }
         LabeledSlider("Crossfeed (cuffie)", s.crossfeed, 0f..1f, if (s.crossfeed < 0.01f) "Spento" else fmtPct(s.crossfeed)) { v -> st.updateDsp { it.copy(crossfeed = v) } }
@@ -510,7 +515,7 @@ private fun DbfbCard(env: AppEnv, s: DspSettings, m: ModInfo) {
 private fun LoudnessCard(env: AppEnv, s: DspSettings, m: ModInfo) {
     val st = env.settings
     val vol = env.engine.eqProcessor.listenVolume
-    val volDb = if (vol > 0) 20 * kotlin.math.log10(vol) else -80.0
+    val volDb = if (vol > 0) 20 * log10(vol) else -80.0
     ModCard(env, m) {
         LabeledSlider("Quantità", s.loudnessAmount, 0f..1f, fmtPct(s.loudnessAmount)) { v -> st.updateDsp { it.copy(loudnessAmount = v) } }
         Text(String.format(Locale.ITALY, "Volume attuale: %.0f dB", volDb), color = Ml.textFaint, fontSize = 12.sp)
@@ -524,9 +529,8 @@ private fun ReplayGainCard(env: AppEnv, s: DspSettings, m: ModInfo) {
     val rg = info.replayGainDb
     val sub = when {
         !m.on -> m.sub
-        rg == null && env.engine.scanningCurrent -> "Nessun tag: sto misurando il brano…"
         rg == null -> "Nessun valore per il brano attuale"
-        else -> String.format(Locale.ITALY, "Brano attuale: %+.1f dB", rg) + if (info.replayGainSource == "analisi") " (misurato)" else " (dai tag)"
+        else -> String.format(Locale.ITALY, "Brano attuale: %+.1f dB", rg) + " (dai tag)"
     }
     ModCard(env, m, sub) {
         Choices(listOf("Brano", "Album"), (s.replayGain - 1).coerceIn(0, 1)) { i -> st.updateDsp { it.copy(replayGain = i + 1) } }
@@ -656,9 +660,8 @@ private fun mod(key: String, s: DspSettings): ModInfo = when (key) {
     ) { d, on -> d.copy(loudness = on, master = d.master || on) }
     "rg" -> ModInfo(
         key, "ReplayGain", "Stesso volume per tutti i brani",
-        "Livella i brani in base ai tag ReplayGain del file (FLAC, Ogg, MP3, M4A, Opus), per brano o per album. Se il " +
-            "file non ha tag, l'app ne misura la loudness (ITU-R BS.1770 / EBU R128) in background e la ricorda. Il " +
-            "guadagno non porta mai il brano oltre 0 dBFS di picco.",
+        "Livella i brani in base ai tag ReplayGain del file (FLAC, Ogg, MP3, M4A, Opus), per brano o per album. " +
+            "I brani senza tag, come quelli in streaming, restano al loro volume. Il guadagno non porta mai il brano oltre 0 dBFS di picco.",
         s.replayGain != ReplayGain.OFF,
     ) { d, on -> d.copy(replayGain = if (on) maxOf(ReplayGain.TRACK, d.replayGain) else ReplayGain.OFF, master = d.master || on) }
     "clarity" -> ModInfo(
@@ -762,7 +765,7 @@ private fun CurveCard(env: AppEnv, s: DspSettings, compact: Boolean, pinned: Boo
     }
 }
 
-private fun statusLine(i: com.marco.mlplayer.audio.DspInfo): String {
+private fun statusLine(i: DspInfo): String {
     if (i.sampleRate <= 0) return "In attesa di un brano"
     val hz = if (i.sampleRate % 1000 == 0) "${i.sampleRate / 1000} kHz" else String.format(Locale.ITALY, "%.1f kHz", i.sampleRate / 1000.0)
     val state = if (i.bypass) "Bypass" else "DSP · ${i.modules.joinToString(", ").ifEmpty { "nessun modulo" }}"
@@ -772,7 +775,7 @@ private fun statusLine(i: com.marco.mlplayer.audio.DspInfo): String {
 
 
 @Composable
-private fun ToneKnob(env: AppEnv, title: String, db: Float, freq: Float, q: Float, color: androidx.compose.ui.graphics.Color, onChange: (Float) -> Unit, onEdit: () -> Unit) {
+private fun ToneKnob(env: AppEnv, title: String, db: Float, freq: Float, q: Float, color: Color, onChange: (Float) -> Unit, onEdit: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = Ml.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Text(fmtDb(db), color = Ml.textDim, fontSize = 13.sp)
@@ -816,7 +819,7 @@ private fun ToneDialog(env: AppEnv, s: DspSettings, bass: Boolean, onDismiss: ()
                     NumField("Frequenza", freq, 0, "Hz", Modifier.weight(1f)) { setF(it) }
                     NumField("Q", q, 2, "", Modifier.weight(1f)) { setQ(it) }
                 }
-                val fPos = (kotlin.math.ln(freq / lo) / kotlin.math.ln(hi / lo)).coerceIn(0f, 1f)
+                val fPos = (ln(freq / lo) / ln(hi / lo)).coerceIn(0f, 1f)
                 LabeledSlider("Frequenza", fPos, 0f..1f, fmtHz(freq)) { p ->
                     val raw = lo * Math.pow((hi / lo).toDouble(), p.toDouble()).toFloat()
                     val step = if (raw < 100f) 1f else if (raw < 1000f) 5f else if (raw < 10000f) 50f else 100f

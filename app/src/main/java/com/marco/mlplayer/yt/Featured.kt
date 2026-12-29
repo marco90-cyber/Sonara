@@ -2,7 +2,9 @@ package com.marco.mlplayer.yt
 
 import com.marco.mlplayer.data.Region
 import com.marco.mlplayer.util.AppLog
-import java.text.Normalizer
+import com.marco.mlplayer.util.foldAccents
+import java.util.Calendar
+import java.util.Locale
 
 /**
  * Playlist «In evidenza» della Home: le classifiche di Spotify e Deezer per il paese scelto.
@@ -38,23 +40,20 @@ object Featured {
     /** Subito, senza rete: le playlist di Spotify (senza copertina). */
     fun spotifyNow(country: String): List<Yt.Entry> = spotSpots(country).map { entryOf(it) }
 
-    private val MARKS = Regex("\\p{M}+")
-    private fun plain(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
-
     private val SUMMER_WORDS = listOf("estate", "summer", "ete", "verano", "verao", "sommer", "zomer", "lato", "yaz")
 
     /** La playlist dell'estate dell'anno su Deezer per il paese (cercata per nome): quest'anno, altrimenti l'anno scorso. */
     private fun deezerSummer(country: String): Yt.Entry? {
-        val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        val en = java.util.Locale.Builder().setRegion(country).build().getDisplayCountry(java.util.Locale.ENGLISH)
+        val year = Calendar.getInstance().get(Calendar.YEAR)
+        val en = Locale.Builder().setRegion(country).build().getDisplayCountry(Locale.ENGLISH)
         for (y in listOf(year, year - 1)) {
             val queries = if (country == "IT") listOf("Hit Estate $y", "Estate $y") else listOf("Summer Hits $y $en", "Summer $y $en")
             val found = queries.flatMap { PlaylistImport.searchDeezer(it) }.filter { e ->
-                val t = plain(e.title)
+                val t = e.title.foldAccents()
                 t.contains(y.toString()) && SUMMER_WORDS.any { t.contains(it) }
             }
             // meglio quelle fatte da Deezer; poi quelle col nome del paese
-            val best = found.firstOrNull { it.subtitle.contains("di Deezer", true) } ?: found.firstOrNull { plain(it.title).contains(plain(en)) } ?: found.firstOrNull()
+            val best = found.firstOrNull { it.subtitle.contains("di Deezer", true) } ?: found.firstOrNull { it.title.foldAccents().contains(en.foldAccents()) } ?: found.firstOrNull()
             if (best != null) return best
         }
         return null
@@ -68,11 +67,11 @@ object Featured {
         onPartial(base)
         // Deezer: classifica del paese, poi le playlist più ascoltate
         val names = listOf(
-            plain(Region.name(country)),
-            plain(java.util.Locale.Builder().setRegion(country).build().getDisplayCountry(java.util.Locale.ENGLISH)),
+            Region.name(country).foldAccents(),
+            Locale.Builder().setRegion(country).build().getDisplayCountry(Locale.ENGLISH).foldAccents(),
         ).filter { it.isNotBlank() }
         val deezerTop = PlaylistImport.searchDeezer("Top ${Region.name(country)}")
-            .filter { e -> plain(e.title).startsWith("top") && names.any { plain(e.title).contains(it) } }
+            .filter { e -> e.title.foldAccents().startsWith("top") && names.any { e.title.foldAccents().contains(it) } }
             .take(2)
         val charts = PlaylistImport.deezerCharts(6).filter { c -> deezerTop.none { it.browseId == c.browseId } }
         val deezer = (listOfNotNull(deezerSummer(country)) + deezerTop + charts).distinctBy { it.browseId }

@@ -6,6 +6,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import com.marco.mlplayer.util.AppLog
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
 
 /** Stato reale del DSP, per la schermata "Uscita audio" (solo valori effettivamente in uso). */
 data class DspInfo(
@@ -23,8 +24,6 @@ data class DspInfo(
     val headroomDb: Float = 0f,
     /** Guadagno ReplayGain applicato (dB); null = tag assenti o funzione spenta. */
     val replayGainDb: Float? = null,
-    /** "tag" = letto dal file, "analisi" = misurato dall'app. */
-    val replayGainSource: String = "",
     /** Moduli accesi, per la riga di stato. */
     val modules: List<String> = emptyList(),
 )
@@ -65,14 +64,10 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
 
     /** Volume di ascolto lineare 0..1 (per la loudness legata al volume). */
     @Volatile var listenVolume: Double = 1.0
-        set(value) { if (kotlin.math.abs(field - value) > 1e-4) { field = value; configVersion++ } }
+        set(value) { if (abs(field - value) > 1e-4) { field = value; configVersion++ } }
 
     /** Tag ReplayGain del brano in arrivo (impostati dal sink a ogni cambio di formato). */
     @Volatile var replayGain: ReplayGain.Info? = null
-        set(value) { field = value; configVersion++ }
-
-    /** Loudness misurata dall'app per il brano attuale, usata se il file non ha tag. */
-    @Volatile var scannedGain: ReplayGain.Info? = null
         set(value) { field = value; configVersion++ }
 
     private var appliedVersion = -1
@@ -148,7 +143,7 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
         val v = configVersion
         if (v == appliedVersion) return
         val s = pending
-        val rgInfo = replayGain ?: scannedGain
+        val rgInfo = replayGain
         val rgDb = ReplayGain.gainDb(rgInfo, s.replayGain)
         // con il DVC l'ascolto reale è volume del telefono × volume digitale (serve alla loudness)
         val heard = if (s.dvc) listenVolume * Math.pow(10.0, s.dvcDb / 20.0) else listenVolume
@@ -164,7 +159,6 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
             stages = if (s.master) m[3].toInt() else 0,
             inputGainDb = m[2].toFloat(), headroomDb = m[1].toFloat(),
             replayGainDb = if (s.master && s.replayGain != ReplayGain.OFF && rgInfo != null) rgDb.toFloat() else null,
-            replayGainSource = if (rgInfo == null) "" else if (replayGain != null) "tag" else "analisi",
             modules = if (s.master) activeModules(s) else emptyList(),
         )
         AppLog.d("Audio", "DSP: ${if (bypass) "bypass" else "attivo"}, stadi=${info.stages}, ingresso=${"%.1f".format(info.inputGainDb)} dB")

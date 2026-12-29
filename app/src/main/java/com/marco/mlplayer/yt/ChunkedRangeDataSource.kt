@@ -42,11 +42,7 @@ class ChunkedRangeDataSource(
     }
 
     override fun open(dataSpec: DataSpec): Long {
-        if (isCurrentChunkOpen) {
-            runCatching { upstream.close() }
-            isCurrentChunkOpen = false
-            currentChunkRemaining = 0L
-        }
+        closeChunk()
         currentDataSpec = dataSpec
         currentPosition = dataSpec.position
         requestedLength = dataSpec.length
@@ -70,12 +66,15 @@ class ChunkedRangeDataSource(
         }
     }
 
+    private fun closeChunk() {
+        if (!isCurrentChunkOpen) return
+        runCatching { upstream.close() }
+        isCurrentChunkOpen = false
+        currentChunkRemaining = 0L
+    }
+
     private fun openNextChunk() {
-        if (isCurrentChunkOpen) {
-            runCatching { upstream.close() }
-            isCurrentChunkOpen = false
-            currentChunkRemaining = 0L
-        }
+        closeChunk()
         val spec = currentDataSpec ?: return
         val chunkLength = if (requestedLength != C.LENGTH_UNSET.toLong()) {
             val remaining = requestedLength - bytesReadTotal
@@ -146,18 +145,12 @@ class ChunkedRangeDataSource(
     private fun openUpstream(dataSpec: DataSpec): Long {
         // DefaultDataSource imposta la sorgente attiva prima di finire open(): anche un'apertura fallita
         // richiede close() prima della richiesta successiva.
-        if (isCurrentChunkOpen) {
-            runCatching { upstream.close() }
-            isCurrentChunkOpen = false
-            currentChunkRemaining = 0L
-        }
+        closeChunk()
         isCurrentChunkOpen = true
         return try {
             upstream.open(dataSpec)
         } catch (error: Exception) {
-            runCatching { upstream.close() }
-            isCurrentChunkOpen = false
-            currentChunkRemaining = 0L
+            closeChunk()
             throw error
         }
     }
@@ -198,11 +191,7 @@ class ChunkedRangeDataSource(
     override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 
     override fun close() {
-        if (isCurrentChunkOpen) {
-            runCatching { upstream.close() }
-            isCurrentChunkOpen = false
-            currentChunkRemaining = 0L
-        }
+        closeChunk()
         currentDataSpec = null
     }
 

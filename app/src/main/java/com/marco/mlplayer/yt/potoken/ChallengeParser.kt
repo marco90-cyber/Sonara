@@ -1,5 +1,6 @@
 package com.marco.mlplayer.yt.potoken
 
+import java.util.Base64
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -77,7 +78,7 @@ fun commaSeparatedBytesToBase64(commaBytes: String): String {
         .split(",")
         .map { it.trim().toInt().toByte() }
         .toByteArray()
-    return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 }
 
 /** The exact legacy envelope, guarded: any shape deviation yields null. */
@@ -276,14 +277,14 @@ private fun base64ToJsUint8Array(base64: String): String {
 }
 
 private fun base64ToByteArray(base64: String): ByteArray {
-    // java.util.Base64 (API 26+) keeps this file free of android.* imports
+    // Base64 (API 26+) keeps this file free of android.* imports
     // so the parser stays unit-testable on the JVM.
     val normalized = base64
         .replace('-', '+')
         .replace('_', '/')
         .replace('.', '=')
         .filter { !it.isWhitespace() }
-    return java.util.Base64.getDecoder().decode(normalized)
+    return Base64.getDecoder().decode(normalized)
 }
 
 private const val MIN_TOKEN_LIFETIME_SEC = 60L

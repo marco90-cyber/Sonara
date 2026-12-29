@@ -3,45 +3,60 @@ package com.marco.mlplayer.audio
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
+import android.database.ContentObserver
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
-import androidx.media3.datasource.DataSpec
-import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
-import com.marco.mlplayer.automix.PlayableTrack
-import com.marco.mlplayer.automix.analysis.AcousticSignatureExtractor
-import com.marco.mlplayer.automix.analysis.AnalysisInput
-import com.marco.mlplayer.automix.analysis.VocalSpan
-import com.marco.mlplayer.automix.api.AutoMixPreferences
-import com.marco.mlplayer.automix.engine.DualDeckTransportCoordinator
-import com.marco.mlplayer.lyrics.LyricsProvider
-import com.marco.mlplayer.lyrics.LyricsQuery
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import com.marco.mlplayer.connect.Connect
-import com.marco.mlplayer.yt.Yt
-import kotlinx.coroutines.launch
-import com.marco.mlplayer.yt.YtDataSource
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.marco.mlplayer.MLPlayerApp
+import com.marco.mlplayer.audio.direct.DirectOutputs
+import com.marco.mlplayer.automix.PlayableTrack
+import com.marco.mlplayer.automix.analysis.AcousticSignatureExtractor
+import com.marco.mlplayer.automix.analysis.AnalysisInput
+import com.marco.mlplayer.automix.analysis.VocalSpan
+import com.marco.mlplayer.automix.api.AutoMixPreferences
+import com.marco.mlplayer.automix.engine.DualDeckTransportCoordinator
+import com.marco.mlplayer.connect.Connect
 import com.marco.mlplayer.data.Library
 import com.marco.mlplayer.data.Settings
 import com.marco.mlplayer.data.Track
+import com.marco.mlplayer.lyrics.LyricsProvider
+import com.marco.mlplayer.lyrics.LyricsQuery
 import com.marco.mlplayer.util.AppLog
+import com.marco.mlplayer.util.Http
+import com.marco.mlplayer.util.khz
+import com.marco.mlplayer.yt.Yt
+import com.marco.mlplayer.yt.YtApi
+import com.marco.mlplayer.yt.YtDataSource
+import java.util.concurrent.Executors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Motore audio condiviso da interfaccia e servizio in background.
@@ -53,6 +68,9 @@ class AudioEngine(
     private val library: Library,
 ) {
     val analyzer = Analyzer()
+
+    private val main = Handler(Looper.getMainLooper())
+    private val ytStore get() = (app as MLPlayerApp).ytStore
     /** Un lettore completo: AutoMix ne usa due e li scambia a metà passaggio. */
     private class Deck(
         val player: ExoPlayer,
@@ -71,7 +89,7 @@ class AudioEngine(
     val outputMonitor = OutputMonitor(app)
 
     /** Uscite dirette (USB esclusiva, AudioTrack DIRECT, AAudio) e percorso del segnale. */
-    val outputs = com.marco.mlplayer.audio.direct.DirectOutputs(app, settings)
+    val outputs = DirectOutputs(app, settings)
 
     val player: ExoPlayer get() = active.player
 
@@ -99,6 +117,9 @@ class AudioEngine(
     var hiResNow by mutableStateOf(false)
         private set
     var audioInfo by mutableStateOf("")
+        private set
+    /** Bitrate del flusso che suona (0 = sconosciuto). */
+    var bitrateKbps by mutableIntStateOf(0)
         private set
     var queueIndex by mutableIntStateOf(0)
         private set
@@ -233,7 +254,7 @@ class AudioEngine(
     val appContext: Context get() = app
 
     /** Brano della coda e sorgente con cui il popup di AutoMix ne disegna l'onda. */
-    fun waveformSource(title: String, artist: String): Pair<MediaItem, androidx.media3.datasource.DataSource.Factory>? {
+    fun waveformSource(title: String, artist: String): Pair<MediaItem, DataSource.Factory>? {
         val i = queue.indexOfFirst { it.title == title && it.artist == artist }
         if (i < 0 || i >= player.mediaItemCount) return null
         return player.getMediaItemAt(i) to YtDataSource.factory(app, settings.cacheMb)
@@ -241,14 +262,14 @@ class AudioEngine(
 
     private fun syncAutoMix() {
         autoMixPrefs.update(settings.autoMix, settings.autoMixSeconds, settings.autoMixBassSwap, settings.autoMixDj)
-        mixHandler.removeCallbacks(mixTick)
-        mixHandler.post(mixTick)
+        main.removeCallbacks(mixTick)
+        main.post(mixTick)
     }
 
     /** Le righe del testo sincronizzato: AutoMix evita di sovrapporre due voci. */
     private suspend fun vocalSpans(t: PlayableTrack, durationMs: Long): List<VocalSpan>? {
-        val lyrics = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            LyricsProvider.Lrclib.fetch(LyricsQuery(t.title, t.artist, "", (durationMs / 1000).toInt(), sameDuration = true))
+        val lyrics = withContext(Dispatchers.IO) {
+            LyricsProvider.Lrclib.fetch(LyricsQuery(t.title, t.artist, (durationMs / 1000).toInt(), sameDuration = true))
         } ?: return null
         if (!lyrics.synced) return null
         val lines = lyrics.lines.filter { it.text.isNotBlank() && it.start >= 0 }.sortedBy { it.start }
@@ -260,11 +281,10 @@ class AudioEngine(
         }
     }
 
-    private val mixHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private val mixTick: Runnable = object : Runnable {
         override fun run() {
             val fine = mixStep()
-            if (player.isPlaying || coordinator.isBlending) mixHandler.postDelayed(this, if (fine) 60L else 500L)
+            if (player.isPlaying || coordinator.isBlending) main.postDelayed(this, if (fine) 60L else 500L)
         }
     }
 
@@ -387,9 +407,9 @@ class AudioEngine(
     private var consecutiveErrors = 0
     private var ytRetryFor: String? = null
     private val coverTried = HashSet<String>()
+    private val coverExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "covers").apply { priority = Thread.MIN_PRIORITY } }
     private var runtimeSampleRate = 0
     private var runtimePcmBits = 0
-    private var runtimeBitrate = 0
     private var runtimeCodec = ""
     private var controllerFuture: Any? = null
 
@@ -402,21 +422,14 @@ class AudioEngine(
             2 -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
-        eqProcessor.setSettings(settings.dsp)
-        var lastRgMode = settings.dsp.replayGain
         settings.onDspChanged = { cfg ->
             eqProcessor.setSettings(cfg)
             standby?.processor?.setSettings(cfg)
-            if (cfg.replayGain != lastRgMode) {
-                lastRgMode = cfg.replayGain
-                if (cfg.replayGain != ReplayGain.OFF) planScans()
-            }
         }
         // ogni uscita ha il suo equalizzatore
         eqSwitcher = DeviceEqSwitcher(app, settings, outputMonitor, outputs)
         outputMonitor.onRefreshed = { eqSwitcher.check() }
         // l'uscita si può cambiare anche dal pannello di Android: la ricontrollo mentre suona
-        val main = android.os.Handler(android.os.Looper.getMainLooper())
         val watchRoute = object : Runnable {
             override fun run() {
                 if (!player.isPlaying) return
@@ -436,7 +449,7 @@ class AudioEngine(
         updateListenVolume()
         app.contentResolver.registerContentObserver(
             android.provider.Settings.System.CONTENT_URI, true,
-            object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            object : ContentObserver(main) {
                 override fun onChange(selfChange: Boolean) = updateListenVolume()
             }
         )
@@ -462,7 +475,7 @@ class AudioEngine(
                 if (oldPosition.mediaItemIndex == newPosition.mediaItemIndex) return
                 if (oldPosition.positionMs !in 0 until 30_000L) return
                 val item = queue.getOrNull(oldPosition.mediaItemIndex)?.let { Yt.itemOf(it) } ?: return
-                (app as com.marco.mlplayer.MLPlayerApp).ytStore.recordSkip(item)
+                ytStore.recordSkip(item)
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -475,7 +488,7 @@ class AudioEngine(
                     if (g.type == C.TRACK_TYPE_AUDIO && g.isSelected && g.length > 0) {
                         val f = g.getTrackFormat(0)
                         runtimeSampleRate = if (f.sampleRate > 0) f.sampleRate else 0
-                        runtimeBitrate = if (f.bitrate > 0) f.bitrate / 1000 else 0
+                        bitrateKbps = if (f.bitrate > 0) f.bitrate / 1000 else 0
                         runtimeCodec = listOf(
                             when (f.containerMimeType) { "audio/mp4" -> "M4A"; "audio/webm" -> "WebM"; else -> "" },
                             when (f.sampleMimeType) {
@@ -544,7 +557,7 @@ class AudioEngine(
                 }
                 consecutiveErrors++
                 val bad = currentTrack
-                if (bad != null) AppLog.w("Audio", "Brano non riproducibile: ${bad.title} (${bad.formatLabel})")
+                if (bad != null) AppLog.w("Audio", "Brano non riproducibile: ${bad.title}")
                 if (player.hasNextMediaItem() && consecutiveErrors < 10) {
                     player.seekToNextMediaItem()
                     player.prepare()
@@ -593,19 +606,18 @@ class AudioEngine(
         }
     }
 
-    private val playHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var playCounter: Runnable? = null
 
     /** Un brano YouTube conta come ascoltato solo dopo ~30 secondi sullo stesso brano (non se lo salti subito). */
     private fun countPlayLater(t: Track) {
-        playCounter?.let { playHandler.removeCallbacks(it) }
+        playCounter?.let { main.removeCallbacks(it) }
         playCounter = null
         val item = Yt.itemOf(t) ?: return
         val r = Runnable {
-            if (currentTrack?.uri == t.uri) (app as com.marco.mlplayer.MLPlayerApp).ytStore.recordPlay(item)
+            if (currentTrack?.uri == t.uri) ytStore.recordPlay(item)
         }
         playCounter = r
-        playHandler.postDelayed(r, 30_000L)
+        main.postDelayed(r, 30_000L)
     }
 
     /** Brano di cui la radio è già stata chiesta (per non accodarla due volte). */
@@ -613,7 +625,7 @@ class AudioEngine(
 
     /** Radio infinita: quando mancano 2 brani alla fine, accoda quelli che YouTube Music propone dopo l'ultimo. */
     private fun maybeExtendRadio() {
-        val a = app as com.marco.mlplayer.MLPlayerApp
+        val a = app as MLPlayerApp
         if (Connect.active != null || !a.settings.infiniteRadio || player.shuffleModeEnabled || player.repeatMode != Player.REPEAT_MODE_OFF) return
         val t = currentTrack ?: return
         if (queueSize - queueIndex > 2) return
@@ -621,15 +633,14 @@ class AudioEngine(
         if (radioFor == item.videoId) return
         radioFor = item.videoId
         a.appScope.launch {
-            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.marco.mlplayer.yt.YtApi.radio(item.videoId) } }
+            val r = withContext(Dispatchers.IO) { runCatching { YtApi.radio(item.videoId) } }
             r.onFailure { radioFor = null; AppLog.w("Radio", "Radio infinita non riuscita: ${it.message}") }
             r.onSuccess { list ->
                 val have = queue.mapNotNull { Yt.itemOf(it)?.videoId }.toSet()
-                val st = a.ytStore
-                val bad = com.marco.mlplayer.yt.YtTaste.profile(st.plays, st.history, st.favorites, st.skips, st.dislikes).bad
+                val bad = ytStore.tasteProfile().bad
                 val more = list.filter { it.videoId !in have && !bad(it) }.take(25)
                 AppLog.i("Radio", "Radio infinita da «${item.title}»: ${more.size} brani accodati")
-                more.forEach { addToQueue(Yt.toTrack(it)) }
+                addToQueue(more.map { Yt.toTrack(it) })
             }
         }
     }
@@ -639,22 +650,18 @@ class AudioEngine(
         val t = queue.getOrNull(idx)
         val prevUri = currentTrack?.uri
         currentTrack = t
-        if (t?.uri != prevUri) {
-            eqProcessor.scannedGain = t?.let { settings.loudnessCache.get(it.uri) }
-            planScans()
-        }
         queueIndex = idx
         queueSize = queue.size
         maybeExtendRadio()
         if (t != null && t.uri != prevUri) {
-            Yt.itemOf(t)?.let { (app as com.marco.mlplayer.MLPlayerApp).ytStore.addHistory(it) }
+            Yt.itemOf(t)?.let { ytStore.addHistory(it) }
             countPlayLater(t)
         }
         if (t != null && t.coverUrl.isNotBlank() && library.trackCoverFile(t) == null && coverTried.add(t.id)) {
             // miniatura del brano online: la scarico una volta e la tengo come copertina del brano
-            scanExecutor.execute {
-                val bytes = com.marco.mlplayer.util.Http.bytes(t.coverUrl)
-                if (bytes != null) android.os.Handler(android.os.Looper.getMainLooper()).post { library.setTrackCover(t, bytes) }
+            coverExecutor.execute {
+                val bytes = Http.bytes(t.coverUrl)
+                if (bytes != null) main.post { library.setTrackCover(t, bytes) }
             }
         }
         if (t == null) {
@@ -662,17 +669,13 @@ class AudioEngine(
             audioInfo = ""
             return
         }
-        val sr = if (runtimeSampleRate > 0) runtimeSampleRate else t.sampleRate
-        val bits = if (t.bits > 0) t.bits else runtimePcmBits
-        hiResNow = t.isHiResFile || sr > 48000 || runtimePcmBits > 16
-        val parts = ArrayList<String>()
-        val fmt = t.formatLabel.ifBlank { runtimeCodec }
-        if (fmt.isNotBlank()) parts.add(fmt)
-        if (sr > 0) parts.add(if (sr % 1000 == 0) "${sr / 1000} kHz" else String.format("%.1f kHz", sr / 1000.0))
-        if (bits > 0) parts.add("$bits bit")
-        val br = if (t.bitrateKbps > 0) t.bitrateKbps else runtimeBitrate
-        if (br > 0) parts.add("$br kbps")
-        audioInfo = parts.joinToString(" · ")
+        hiResNow = runtimeSampleRate > 48000 || runtimePcmBits > 16
+        audioInfo = listOfNotNull(
+            runtimeCodec.ifBlank { null },
+            if (runtimeSampleRate > 0) khz(runtimeSampleRate) else null,
+            if (runtimePcmBits > 0) "$runtimePcmBits bit" else null,
+            if (bitrateKbps > 0) "$bitrateKbps kbps" else null,
+        ).joinToString(" · ")
     }
 
     // ------------------------------------------------------------------ comandi
@@ -694,51 +697,51 @@ class AudioEngine(
 
     /** Mette il brano subito dopo quello in riproduzione (se la coda è vuota, lo fa partire). */
     fun playNext(t: Track) {
-        if (!Connect.takeInsert(t, next = true)) insertInQueue(t, player.currentMediaItemIndex + 1)
+        if (!Connect.takeInsert(t, next = true)) insertInQueue(listOf(t), player.currentMediaItemIndex + 1)
     }
 
     /** Mette il brano in fondo alla coda (se la coda è vuota, lo fa partire). */
-    fun addToQueue(t: Track) {
-        if (!Connect.takeInsert(t, next = false)) insertInQueue(t, queue.size)
+    fun addToQueue(t: Track) = addToQueue(listOf(t))
+
+    /** Aggiunge più brani in fondo alla coda, in un colpo solo. */
+    fun addToQueue(tracks: List<Track>) {
+        val here = tracks.filter { !Connect.takeInsert(it, next = false) }
+        if (here.isNotEmpty()) insertInQueue(here, queue.size)
     }
 
-    private fun insertInQueue(t: Track, at: Int) {
+    private fun insertInQueue(tracks: List<Track>, at: Int) {
         if (queue.isEmpty() || player.mediaItemCount == 0) {
-            playQueue(listOf(t), 0)
+            playQueue(tracks, 0)
             return
         }
         val i = at.coerceIn(0, queue.size)
         // in fondo alla coda il passaggio continua (vale per entrambi i deck); altrove si chiude
         val append = i == queue.size
         if (!append) coordinator.endTransition()
-        queue = queue.toMutableList().apply { add(i, t) }
-        player.addMediaItem(i, toMediaItem(t))
+        queue = queue.toMutableList().apply { addAll(i, tracks) }
+        val items = tracks.map { toMediaItem(it) }
+        player.addMediaItems(i, items)
         if (append && coordinator.isBlending) {
             listOfNotNull(standby, fading).map { it.player }.distinct().filter { it !== player && it.mediaItemCount == i }
-                .forEach { it.addMediaItem(i, toMediaItem(t)) }
+                .forEach { it.addMediaItems(i, items) }
         }
         updateCurrent()
-        AppLog.i("Audio", "Aggiunto alla coda (#$i): ${t.title}")
+        AppLog.i("Audio", "Aggiunto alla coda (#$i): ${tracks.first().title}" + if (tracks.size > 1) " e altri ${tracks.size - 1}" else "")
     }
 
     /** Ferma transizioni e analisi della coda precedente e azzera le informazioni sul flusso. */
     private fun resetQueue(tracks: List<Track>) {
         coordinator.endTransition()
-        scanCancel.set(true)
-        scanCancel = java.util.concurrent.atomic.AtomicBoolean(false)
-        scanQueued.clear()
         queue = tracks
         runtimeSampleRate = 0
         runtimePcmBits = 0
-        runtimeBitrate = 0
+        bitrateKbps = 0
         runtimeCodec = ""
         consecutiveErrors = 0
     }
 
     /** Adotta una coda scelta da un controller esterno (Android Auto): il player la imposta da sé. */
-    fun adoptQueue(tracks: List<Track>) {
-        resetQueue(tracks)
-    }
+    fun adoptQueue(tracks: List<Track>) = resetQueue(tracks)
 
     /** Prepara in anticipo il link del brano che verrà dopo, così il passaggio non ha attese. */
     private fun prefetchNext() {
@@ -882,74 +885,31 @@ class AudioEngine(
     /** Volume multimediale del telefono come fattore lineare (0 dB = 1), per la loudness. */
     private fun updateListenVolume() {
         try {
-            val am = app.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-            val idx = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
-            val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val db = if (android.os.Build.VERSION.SDK_INT >= 28) {
-                am.getStreamVolumeDb(android.media.AudioManager.STREAM_MUSIC, idx, DEVICE_TYPE)
+            val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val idx = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val db = if (Build.VERSION.SDK_INT >= 28) {
+                am.getStreamVolumeDb(AudioManager.STREAM_MUSIC, idx, DEVICE_TYPE)
             } else {
                 // stima: la scala di Android copre circa 60 dB
                 if (idx == 0) -60f else -60f * (1f - idx.toFloat() / max)
             }
-            standby?.processor?.listenVolume = if (db.isFinite()) Math.pow(10.0, db.coerceIn(-80f, 0f) / 20.0) else 1.0
-            eqProcessor.listenVolume = if (db.isFinite()) Math.pow(10.0, db.coerceIn(-80f, 0f) / 20.0) else 1.0
+            val gain = if (db.isFinite()) Math.pow(10.0, db.coerceIn(-80f, 0f) / 20.0) else 1.0
+            standby?.processor?.listenVolume = gain
+            eqProcessor.listenVolume = gain
         } catch (_: Throwable) {
             eqProcessor.listenVolume = 1.0
         }
     }
 
     private val DEVICE_TYPE: Int get() = when (outputMonitor.kind) {
-        OutKind.Speaker -> android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        OutKind.Wired -> android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
-        OutKind.Bluetooth -> android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
-        OutKind.Usb -> android.media.AudioDeviceInfo.TYPE_USB_HEADSET
-        OutKind.Hdmi -> android.media.AudioDeviceInfo.TYPE_HDMI
-        OutKind.Other -> android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        OutKind.Speaker -> AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        OutKind.Wired -> AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+        OutKind.Bluetooth -> AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        OutKind.Usb -> AudioDeviceInfo.TYPE_USB_HEADSET
+        OutKind.Hdmi -> AudioDeviceInfo.TYPE_HDMI
+        OutKind.Other -> AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
     }
-
-    /** True mentre il brano attuale, senza tag ReplayGain, viene analizzato. */
-    var scanningCurrent by mutableStateOf(false)
-        private set
-
-    private val scanExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "loudness").apply { priority = Thread.MIN_PRIORITY } }
-    private var scanCancel = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val scanQueued = HashSet<String>()
-
-    /** Analizza il brano attuale e il successivo (se mancano nella cache), in background. */
-    private fun planScans() {
-        if (settings.dsp.replayGain == ReplayGain.OFF) {
-            scanningCurrent = false
-            return
-        }
-        val idx = player.currentMediaItemIndex
-        val next = player.nextMediaItemIndex
-        scanningCurrent = false
-        for (i in listOf(idx, next)) {
-            val t = queue.getOrNull(i) ?: continue
-            if (t.uri.startsWith("yt:")) continue   // niente analisi del volume sui flussi online
-            if (settings.loudnessCache.get(t.uri) != null) continue
-            if (i == idx) scanningCurrent = true
-            if (!scanQueued.add(t.uri)) continue
-            val cancel = scanCancel
-            scanExecutor.execute {
-                val r = if (cancel.get()) null else LoudnessScanner.scan(app, t.uri, cancel)
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    scanQueued.remove(t.uri)
-                    if (r != null) {
-                        settings.loudnessCache.put(t.uri, r)
-                        AppLog.i("Audio", "Loudness di ${t.title}: ${"%.1f".format(r.lufs)} LUFS, picco ${"%.3f".format(r.peak)}")
-                        if (currentTrack?.uri == t.uri) eqProcessor.scannedGain = LoudnessScanner.toInfo(r)
-                    } else if (!cancel.get()) {
-                        AppLog.w("Audio", "Loudness di ${t.title}: analisi non riuscita")
-                    }
-                    if (currentTrack?.uri == t.uri) scanningCurrent = false
-                }
-            }
-        }
-    }
-
-
-    // ------------------------------------------------------------------ volume digitale (DVC)
 
     /** Alza o abbassa il volume digitale di 2 dB; false se il DVC è spento (allora decide Android). */
     fun stepDvc(up: Boolean): Boolean {
