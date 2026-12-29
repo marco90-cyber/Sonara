@@ -21,7 +21,6 @@ constexpr int kMaxPeq = 16;     // equalizzatore parametrico: fino a 16 filtri (
 struct Params {
     bool master = false;          // false = bypass totale (bit-exact)
     double preampDb = 0;          // preamp manuale
-    double replayGainDb = 0;      // da tag o misurato
     bool autoHeadroom = true;     // abbassa l'ingresso del rinforzo lineare massimo
 
     bool eqOn = false;            // equalizzatore grafico
@@ -72,7 +71,6 @@ inline void apply(Params& p, const std::string& k, const std::string& v) {
     auto is = [&](const char* s) { return k == s; };
     if (is("master")) p.master = b;
     else if (is("pre")) p.preampDb = clampd(d, -24, 24);
-    else if (is("rg")) p.replayGainDb = clampd(d, -30, 15);
     else if (is("headroom")) p.autoHeadroom = b;
     else if (is("eq")) p.eqOn = b;
     else if (is("geq.faithful")) p.geqFaithful = b;

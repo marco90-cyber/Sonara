@@ -68,7 +68,6 @@ import com.marco.mlplayer.audio.EqPart
 import com.marco.mlplayer.audio.GraphicPresets
 import com.marco.mlplayer.audio.Modes
 import com.marco.mlplayer.audio.PresetText
-import com.marco.mlplayer.audio.ReplayGain
 import com.marco.mlplayer.ui.AppEnv
 import com.marco.mlplayer.ui.Knob
 import com.marco.mlplayer.ui.Overlay
@@ -209,7 +208,6 @@ fun EqPanel(env: AppEnv, appName: String, header: @Composable () -> Unit = {}) {
             item(key = "stereo") { StereoCard(env, s, mod("stereo", s)) }
             item(key = "dbfb") { DbfbCard(env, s, mod("dbfb", s)) }
             item(key = "loud") { LoudnessCard(env, s, mod("loud", s)) }
-            item(key = "rg") { ReplayGainCard(env, s, mod("rg", s)) }
             item(key = "headroom") { SimpleCard(env, mod("headroom", s)) }
             item(key = "dvc") { DvcCard(env, s, mod("dvc", s)) }
             item(key = "fades") { SimpleCard(env, mod("fades", s)) }
@@ -263,7 +261,7 @@ private fun ModCard(
 }
 
 /** Moduli spenti mentre AutoEQ è acceso (restano attivi volume digitale, dissolvenze, anti-DC, saturazione e limiter). */
-private val AUTOEQ_LOCKED = setOf("pre", "tone", "abass", "air", "clarity", "stereo", "dbfb", "loud", "rg", "headroom")
+private val AUTOEQ_LOCKED = setOf("pre", "tone", "abass", "air", "clarity", "stereo", "dbfb", "loud", "headroom")
 
 @Composable
 private fun AutoEqCard(env: AppEnv, s: DspSettings, m: ModInfo) {
@@ -523,21 +521,6 @@ private fun LoudnessCard(env: AppEnv, s: DspSettings, m: ModInfo) {
 }
 
 @Composable
-private fun ReplayGainCard(env: AppEnv, s: DspSettings, m: ModInfo) {
-    val st = env.settings
-    val info = env.engine.eqProcessor.info
-    val rg = info.replayGainDb
-    val sub = when {
-        !m.on -> m.sub
-        rg == null -> "Nessun valore per il brano attuale"
-        else -> String.format(Locale.ITALY, "Brano attuale: %+.1f dB", rg) + " (dai tag)"
-    }
-    ModCard(env, m, sub) {
-        Choices(listOf("Brano", "Album"), (s.replayGain - 1).coerceIn(0, 1)) { i -> st.updateDsp { it.copy(replayGain = i + 1) } }
-    }
-}
-
-@Composable
 private fun DvcCard(env: AppEnv, s: DspSettings, m: ModInfo) {
     val st = env.settings
     val info = env.engine.eqProcessor.info
@@ -658,12 +641,6 @@ private fun mod(key: String, s: DspSettings): ModInfo = when (key) {
             "e acuti (fino a +6 dB).",
         s.loudness,
     ) { d, on -> d.copy(loudness = on, master = d.master || on) }
-    "rg" -> ModInfo(
-        key, "ReplayGain", "Stesso volume per tutti i brani",
-        "Livella i brani in base ai tag ReplayGain del file (FLAC, Ogg, MP3, M4A, Opus), per brano o per album. " +
-            "I brani senza tag, come quelli in streaming, restano al loro volume. Il guadagno non porta mai il brano oltre 0 dBFS di picco.",
-        s.replayGain != ReplayGain.OFF,
-    ) { d, on -> d.copy(replayGain = if (on) maxOf(ReplayGain.TRACK, d.replayGain) else ReplayGain.OFF, master = d.master || on) }
     "clarity" -> ModInfo(
         key, "Clarity", "Suono da studio: corpo, presenza, aria, bassi mono",
         "Catena \"Studio Master Clarity\" presa da LastWave: taglia il sub-sonico sotto i 24 Hz, dà corpo ai bassi " +

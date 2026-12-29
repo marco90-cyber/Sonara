@@ -47,14 +47,14 @@ class DspSettingsTest {
     fun nativeTextCarriesEveryParameter() {
         val s = DspSettings(master = true, bassDb = 6f, bassQ = 1.2f, stereo = true, surroundMode = 3, preampOn = true, preampDb = -3f)
             .withBands(5).withGain(2, 4.5f)
-        val m = map(s.toNative(rgDb = -6.5, volume = 0.5))
+        val m = map(s.toNative(volume = 0.5))
         assertEquals("1", m["master"]); assertEquals("1", m["eq"]); assertEquals("5", m["geq.n"])
         assertEquals("60.0000,230.0000,910.0000,3600.0000,14000.0000", m["geq.f"])
         assertEquals("4.5000", m["geq.g"]!!.split(',')[2])
         assertEquals("-3.0000", m["pre"])
         assertEquals("6.0000", m["bass"]); assertEquals("1.2000", m["bass.q"])
         assertEquals("1", m["stereo"]); assertEquals("3", m["surround"])
-        assertEquals("-6.500", m["rg"]); assertEquals("0.5000", m["volume"])
+        assertEquals("0.5000", m["volume"])
     }
 
     @Test
@@ -84,7 +84,7 @@ class DspSettingsTest {
             tone = false, analogBass = true, analogDrive = 0.7f, analogWarmth = 0.2f, analogFreq = 30f,
             air = true, stereo = true, surroundMode = 1, balance = -0.3f, expand = 0.4f,
             crossfeed = 0.6f, dbfbMode = 2, loudness = true, autoHeadroom = false,
-            limiter = false, limiterThresholdDb = -2f, replayGain = ReplayGain.ALBUM,
+            limiter = false, limiterThresholdDb = -2f,
         ).withBands(15).withGain(0, -5f)
         assertEquals(s, DspSettings.fromJson(s.toJson().toString()))
     }
@@ -122,7 +122,6 @@ class DspSettingsTest {
         assertEquals(5f, s.bassDb, 1e-4f)
         assertTrue(s.preampOn); assertEquals(-4f, s.preampDb, 0f)
         assertTrue(s.stereo); assertEquals(-0.4f, s.balance, 1e-6f)
-        assertEquals(ReplayGain.TRACK, s.replayGain)
     }
 
     @Test

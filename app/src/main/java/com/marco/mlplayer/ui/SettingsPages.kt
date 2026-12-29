@@ -222,7 +222,7 @@ fun AppearancePage(env: AppEnv, onBack: (() -> Unit)?) {
             MLSwitchRow("Bitrate", "Es. 128 kbps", s.infoBitrate) { s.infoBitrate = it }
             MLSwitchRow("Canali", "Mono, Stereo…", s.infoChannels) { s.infoChannels = it }
             MLSwitchRow("Uscita attiva", "Dove va il suono, con formato e frequenza mandati ad Android", s.infoOutput) { s.infoOutput = it }
-            MLSwitchRow("Livello del brano", "ReplayGain e guadagno applicato", s.infoLevel) { s.infoLevel = it }
+            MLSwitchRow("Livello del brano", "Guadagno applicato dall'equalizzatore", s.infoLevel) { s.infoLevel = it }
             MLSwitchRow("Stato dell'audio", "In streaming, scaricato o file locale", s.infoSource) { s.infoSource = it }
             MLSwitchRow("Percorso del segnale", "Una riga: sorgente, DSP e uscita", s.infoPath) { s.infoPath = it }
             MLSwitchRow("Altro sul brano", "Album e anno", s.infoMore) { s.infoMore = it }

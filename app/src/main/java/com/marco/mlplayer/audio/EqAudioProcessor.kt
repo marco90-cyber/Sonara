@@ -19,11 +19,9 @@ data class DspInfo(
     val limiter: Boolean = false,
     val latencyMs: Float = 0f,
     val stages: Int = 0,
-    /** Guadagno all'ingresso del DSP: preamp + ReplayGain - headroom (dB). */
+    /** Guadagno all'ingresso del DSP: preamp - headroom (dB). */
     val inputGainDb: Float = 0f,
     val headroomDb: Float = 0f,
-    /** Guadagno ReplayGain applicato (dB); null = tag assenti o funzione spenta. */
-    val replayGainDb: Float? = null,
     /** Moduli accesi, per la riga di stato. */
     val modules: List<String> = emptyList(),
 )
@@ -65,10 +63,6 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
     /** Volume di ascolto lineare 0..1 (per la loudness legata al volume). */
     @Volatile var listenVolume: Double = 1.0
         set(value) { if (abs(field - value) > 1e-4) { field = value; configVersion++ } }
-
-    /** Tag ReplayGain del brano in arrivo (impostati dal sink a ogni cambio di formato). */
-    @Volatile var replayGain: ReplayGain.Info? = null
-        set(value) { field = value; configVersion++ }
 
     private var appliedVersion = -1
     private var sampleRate = 0
@@ -143,11 +137,9 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
         val v = configVersion
         if (v == appliedVersion) return
         val s = pending
-        val rgInfo = replayGain
-        val rgDb = ReplayGain.gainDb(rgInfo, s.replayGain)
         // con il DVC l'ascolto reale è volume del telefono × volume digitale (serve alla loudness)
         val heard = if (s.dvc) listenVolume * Math.pow(10.0, s.dvcDb / 20.0) else listenVolume
-        dsp.setParams(s.toNative(rgDb, heard))
+        dsp.setParams(s.toNative(heard))
         bypass = !s.master || forceBypass
         appliedVersion = v
         val m = dsp.meters(false)  // [limiter, headroom, ingresso, stadi]
@@ -158,7 +150,6 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
             latencyMs = if (sampleRate > 0) dsp.latencyFrames() * 1000f / sampleRate else 0f,
             stages = if (s.master) m[3].toInt() else 0,
             inputGainDb = m[2].toFloat(), headroomDb = m[1].toFloat(),
-            replayGainDb = if (s.master && s.replayGain != ReplayGain.OFF && rgInfo != null) rgDb.toFloat() else null,
             modules = if (s.master) activeModules(s) else emptyList(),
         )
         AppLog.d("Audio", "DSP: ${if (bypass) "bypass" else "attivo"}, stadi=${info.stages}, ingresso=${"%.1f".format(info.inputGainDb)} dB")

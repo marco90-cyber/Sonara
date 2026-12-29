@@ -118,7 +118,6 @@ class ProcessingAudioSink(
                 }
             }
             monitor.lastPlan = plan?.describe(inputFormat.sampleRate) ?: if (bitPerfect) "Bit-perfect (formato del brano)" else "Standard (uscita non adattata)"
-            processor.replayGain = ReplayGain.parse(inputFormat.metadata)
             fmt = configureProcessor(inputFormat) ?: inputFormat
         } else {
             processor.forceBypass = false

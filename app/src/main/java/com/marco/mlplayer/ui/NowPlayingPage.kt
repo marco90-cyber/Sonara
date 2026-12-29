@@ -571,8 +571,7 @@ private fun PlayerExtraInfo(env: AppEnv, t: Track?) {
             add(Icons.Filled.Headphones to "Uscita: $outName$fmt")
         }
         if (st.infoLevel) {
-            val rg = dsp.replayGainDb?.let { String.format(Locale.ITALY, "ReplayGain %+.1f dB", it) } ?: "ReplayGain non applicato"
-            add(Icons.Filled.Equalizer to if (dsp.inputGainDb != 0f) rg + String.format(Locale.ITALY, " · guadagno %+.1f dB", dsp.inputGainDb) else rg)
+            add(Icons.Filled.Equalizer to if (dsp.inputGainDb != 0f) String.format(Locale.ITALY, "Guadagno %+.1f dB", dsp.inputGainDb) else "Nessun guadagno")
         }
         if (st.infoSource) {
             add(

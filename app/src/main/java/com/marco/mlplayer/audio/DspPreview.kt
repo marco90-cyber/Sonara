@@ -16,7 +16,7 @@ class DspPreview {
 
     @Synchronized
     fun compute(s: DspSettings): Result {
-        // il grafico mostra la curva tonale: niente ReplayGain, uscita in cuffia, volume pieno
+        // il grafico mostra la curva tonale: uscita in cuffia, volume pieno
         val text = s.copy(master = true).toNative()
         if (text != last) {
             dsp.setParams(text)

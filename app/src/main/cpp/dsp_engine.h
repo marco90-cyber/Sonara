@@ -3,7 +3,7 @@
 // MLEqualizer - motore DSP.
 //
 // Catena (in quest'ordine):
-//   decodifica -> guadagno d'ingresso (preamp + ReplayGain + volume DVC - headroom, con rampa)
+//   decodifica -> guadagno d'ingresso (preamp + volume DVC - headroom, con rampa)
 //   -> pila di filtri lineari con rampa dei coefficienti (EQ grafico o parametrico, toni, Analog Bass, Air,
 //      Surround, Loudness, Clarity) -> anti-DC
 //   -> Analog Bass Drive -> DBFB -> Clarity (exciter e bassi mono) -> stereo (crossfeed,
@@ -236,7 +236,7 @@ private:
         }
         for (Coef& x : c) if (!stable(x)) x = Coef{};
 
-        // ingresso: preamp + ReplayGain - headroom
+        // ingresso: preamp - headroom
         coef_ = c;
         double head = 0;
         if (p.autoHeadroom) {
@@ -256,7 +256,7 @@ private:
         const double cut = p.dvcOn ? std::max(0.0, head + vol) : head;
         headroomDb_ = cut;
         dvcDb_ = vol;
-        inDb_ = p.preampDb + p.replayGainDb + peqPre + vol - cut;
+        inDb_ = p.preampDb + peqPre + vol - cut;
         inTarget_ = dbToLin(inDb_);
 
         // moduli

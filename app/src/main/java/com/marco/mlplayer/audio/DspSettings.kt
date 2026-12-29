@@ -109,15 +109,13 @@ data class DspSettings(
     val limiterThresholdDb: Float = -0.5f,
     val limiterReleaseMs: Float = 80f,
 
-    /** ReplayGain: 0 = spento, 1 = brano, 2 = album (vedi [ReplayGain]). */
-    val replayGain: Int = ReplayGain.OFF,
 ) {
     /** Frequenze delle bande attuali. */
     val freqs: List<Float> get() = freqsFor(bands)
 
-    /** Testo per il motore nativo. [rgDb] ReplayGain del brano, [volume] volume del telefono 0..1 lineare. */
-    fun toNative(rgDb: Double = 0.0, volume: Double = 1.0): String =
-        (if (autoEqOn) forAutoEq() else this).nativeText(rgDb, volume)
+    /** Testo per il motore nativo. [volume] volume del telefono 0..1 lineare. */
+    fun toNative(volume: Double = 1.0): String =
+        (if (autoEqOn) forAutoEq() else this).nativeText(volume)
 
     /**
      * Con AutoEQ acceso suonano solo i filtri della cuffia e i moduli di livello e protezione (volume
@@ -127,17 +125,16 @@ data class DspSettings(
     fun forAutoEq(): DspSettings = copy(
         eq = true, eqMode = EQ_AUTOEQ, peq = aeqBands, peqPreamp = aeqPre,
         preampOn = false, tone = false, analogBass = false, air = false, stereo = false, dbfbMode = 0,
-        loudness = false, clarity = false, replayGain = ReplayGain.OFF, autoHeadroom = false, autoEqOn = false,
+        loudness = false, clarity = false, autoHeadroom = false, autoEqOn = false,
     )
 
-    private fun nativeText(rgDb: Double, volume: Double): String {
+    private fun nativeText(volume: Double): String {
         val sb = StringBuilder(1024)
         fun put(k: String, v: Any) { sb.append(k).append('=').append(v).append(';') }
         fun f(v: Float) = String.format(Locale.US, "%.4f", v)
         fun b(v: Boolean) = if (v) 1 else 0
         put("master", b(master))
         put("pre", f(if (preampOn) preampDb else 0f))
-        put("rg", String.format(Locale.US, "%.3f", rgDb))
         put("headroom", b(autoHeadroom))
         val para = eq && eqMode != EQ_GRAPHIC
         put("eq", b(eq && !para)); put("geq.faithful", b(faithful)); put("geq.n", bands)
@@ -218,7 +215,6 @@ data class DspSettings(
         o.put("headroom", autoHeadroom)
         o.put("dvc", dvc); o.put("dvcDb", dvcDb.toDouble()); o.put("fades", fades)
         o.put("lim", limiter); o.put("limThr", limiterThresholdDb.toDouble()); o.put("limRel", limiterReleaseMs.toDouble())
-        o.put("rg", replayGain)
         o.put("clarity", clarity); o.put("clarityPreset", clarityPreset); o.put("clarityAmount", clarityAmount.toDouble())
         o.put("dc", dcBlock); o.put("soft", softSat)
         return o
@@ -330,7 +326,6 @@ data class DspSettings(
                 fades = o.optBoolean("fades", true),
                 limiter = o.optBoolean("lim", true), limiterThresholdDb = o.fl("limThr", d.limiterThresholdDb, -12f, 0f),
                 limiterReleaseMs = o.fl("limRel", d.limiterReleaseMs, 5f, 1000f),
-                replayGain = o.optInt("rg", 0).coerceIn(0, 2),
                 clarity = o.optBoolean("clarity", false), clarityPreset = o.optInt("clarityPreset", 0).coerceIn(0, 3),
                 clarityAmount = o.fl("clarityAmount", 1f, 0f, 1f),
                 dcBlock = o.optBoolean("dc", true), softSat = o.optBoolean("soft", false),
@@ -417,7 +412,6 @@ data class DspSettings(
                 balance = (o.optInt("balance", 0) / 100f).coerceIn(-1f, 1f),
                 expand = (o.optInt("expand", 0) / 100f).coerceIn(0f, 1f),
                 mono = o.optBoolean("mono", false),
-                replayGain = o.optInt("replayGain", 0).coerceIn(0, 2),
             )
         }
 
