@@ -1,89 +1,29 @@
 <div align="center">
 
+<img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png" width="112" alt="Icona di Sonara">
+
 # Sonara
 
-**Il tuo YouTube Music, solo audio, con un motore audio da audiofilo.**
-
-Client Android per YouTube Music senza account e senza video, con equalizzatore parametrico e AutoEQ,
-uscita Hi-Res, testi sincronizzati, download offline, Android Auto e importazione delle playlist
-pubbliche di Spotify, Deezer e YouTube.
+**YouTube Music solo audio, senza account, con un motore audio da audiofilo.**
 
 [![Build APK](https://github.com/marco90-cyber/Sonara/actions/workflows/build.yml/badge.svg)](https://github.com/marco90-cyber/Sonara/actions/workflows/build.yml)
 [![Ultima versione](https://img.shields.io/github/v/release/marco90-cyber/Sonara?label=ultima%20versione)](https://github.com/marco90-cyber/Sonara/releases/latest)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84)
 [![Licenza GPL-3.0](https://img.shields.io/badge/licenza-GPL--3.0-blue)](LICENSE)
 
-[**Scarica l'APK**](https://github.com/marco90-cyber/Sonara/releases/latest)
+### [⬇ Scarica l'APK](https://github.com/marco90-cyber/Sonara/releases/latest)
+
+[Funzioni](#funzioni) · [Installazione](#installazione) · [Come si usa](#come-si-usa) · [Sonara per Windows](#sonara-connect) · [Compilare](#compilare-da-sorgente)
 
 </div>
 
+<!-- Galleria: quando le immagini sono in docs/screenshots (vedi LEGGIMI.md in quella cartella), togli questo commento.
 <p align="center">
   <img src="docs/screenshots/1.png" width="200" alt="Home">
   <img src="docs/screenshots/4.png" width="200" alt="Lettore">
   <img src="docs/screenshots/6.png" width="200" alt="Equalizzatore">
   <img src="docs/screenshots/5.png" width="200" alt="Testi sincronizzati">
 </p>
-
-## Perché Sonara
-
-- **Niente account, niente pubblicità, niente video.** Si apre e si ascolta. Tutto gira sul telefono, senza server intermedi. Se YouTube blocca la rete con «conferma di non essere un bot», un avviso apre YouTube per confermare e i token anti-bot (BotGuard, come in LastWave) si generano da soli.
-- **Un motore audio vero.** Il player e il DSP sono quelli di MLPlayer: motore nativo in C++, equalizzatore parametrico, AutoEQ, uscita adattiva, USB esclusiva, bit-perfect.
-- **Le tue playlist ovunque siano.** Incolla il link di una playlist pubblica di Spotify, Deezer o YouTube e la ritrovi in Sonara.
-- **Anche offline e in auto.** Download in una cartella a scelta, Android Auto, copia di riserva per ritrovare tutto dopo una reinstallazione.
-
-## Sonara Connect
-
-Dal pulsante **Dispositivi** in alto nella Home comandi [Sonara per Windows](https://github.com/marco90-cyber/Sonara4windows) sullo stesso Wi-Fi: si abbina una volta con un codice di 6 cifre, la musica passa dal telefono al PC e ritorno, e libreria, playlist e gusti si sincronizzano a mano.
-
-## Funzioni
-
-### Ricerca e scoperta
-- Ricerca su YouTube Music con i filtri **Brani**, **Artisti**, **Album** e **Playlist**, e la scheda del primo risultato in evidenza.
-- **Home** con le ricerche recenti, i filtri di atmosfera (Relax, Energia…), **Radio per te**, gli ascoltati di recente, i suggerimenti dai tuoi ascolti (*Perché hai ascoltato…*, *Artisti per te*, *Preferiti da riascoltare*), la sezione **Importate**, **Generi e atmosfere**, nuove uscite, classifiche e i suggerimenti di YouTube Music. I gusti si calcolano sul telefono dagli ascolti (contati dopo 30 secondi), senza account.
-- Pagina di playlist, album e artista con copertina, **Riproduci**, **Casuale**, **Scarica** e segnalibro.
-- **AutoMix** (spento di default, in Impostazioni › Riproduzione): la fine di un brano si sovrappone all'inizio del successivo, a ritmo quando i tempi sono vicini. Motore di [LastWave](https://github.com/Clash-Projects/LastWave-native) (GPL-3.0) con due deck, grafica delle forme d'onda e pulsante sempre visibile nel lettore (arancione mentre prepara il passaggio, arcobaleno quando è pronto; toccalo per i dettagli).
-  - **Modalità DJ**: preferisce gli *Extended Mix* con passaggi lunghi (fino a 64 battute), tolleranza sui BPM fino al 20%, solo tra 100 e 175 BPM, con il motivo mostrato nel popup quando non si mixa a tempo.
-  - **Sync dei battiti**: i due brani si allineano sulle casse reali, con salti e correzione fine della velocità; il passaggio mantiene una somma sotto il fondo scala con un limiter di picco per deck, così non c'è distorsione.
-  - **Filtro DJ** combinato passa-alto/passa-basso con manopola centrale: il brano che esce va verso un estremo, quello che entra parte da un estremo e torna al centro; le frequenze seguono lo spettro dei brani.
-  - L'analisi dei brani parte subito, anche per il successivo e per quello dopo, con finestre corte come in LastWave.
-- **Testo animato** a scelta nelle opzioni del testo: Classico, Flow, Halo, Letter Motion.
-- **Radio** da un brano: parti da una canzone e lascia andare i consigli.
-- **Preferiti**, **cronologia** e **segnalibro** per salvare playlist, album e artisti nella Libreria.
-
-### Importa playlist da Spotify, Deezer e YouTube
-- Incolla il link nella barra di ricerca (vanno bene anche i link brevi) oppure cerca per nome: nel filtro Playlist compaiono anche quelle pubbliche di **Deezer**, con la provenienza scritta sotto ogni risultato.
-- Ogni brano di Spotify e Deezer viene cercato su YouTube Music e scelto confrontando **titolo, artista e durata**; i brani si vedono comparire man mano.
-- L'importazione gira **in background** con una notifica di avanzamento (e il tasto Interrompi): continua anche con l'app chiusa.
-- Le playlist importate stanno nella Home, nella sezione **Importate** (tieni premuto per rimuoverle) e finiscono nella copia di riserva.
-- **Aggiornamento**: il pulsante nella pagina della playlist rilegge l'originale (brani nuovi aggiunti, spariti tolti, nuovo ordine), senza rifare tutte le ricerche. In alternativa, **controllo automatico** a intervalli (6 ore, 12 ore, 1 giorno, 2 giorni, 1 settimana), anche solo con il Wi-Fi, con notifica dei cambiamenti.
-- Solo playlist **pubbliche**. Spotify si legge dalla pagina pubblica e dà circa i primi 100 brani; la ricerca per nome c'è solo per Deezer.
-
-### Lettore e audio
-- **Equalizzatore** a tre modi: grafico, **parametrico** (fino a 16 filtri) e **AutoEQ** con il database delle cuffie; preset salvabili e importabili.
-- **Un equalizzatore per ogni dispositivo**: altoparlante, cuffie a filo, ogni Bluetooth, ogni DAC USB e Android Auto hanno il loro; si cambia da solo, più profili creati a mano da assegnare ai dispositivi, modificabili anche per quelli non collegati.
-- **Moduli DSP**: preamp, toni con frequenza e Q, bassi analogici, aria, stereo e surround, bilanciamento, crossfeed, loudness, chiarezza, blocco DC, saturazione morbida, headroom automatico, volume dinamico, **limiter look-ahead** e dissolvenze.
-- **Uscita Hi-Res**: uscita adattiva (bit e kHz in base al DAC o alle casse), **USB esclusiva** con driver diretto al DAC, uscita diretta e modo **bit-perfect** senza DSP.
-- **VU meter** nel lettore e **analizzatore** con spettro, livelli, fase e PPM.
-- Riquadro con qualità e formato dell'audio in riproduzione.
-- **Qualità dello streaming** a scelta, separata per Wi-Fi e dati mobili: massima, alta (fino a 160 kbps) o risparmio.
-- **Avvio rapido**: il brano successivo viene preparato mentre ascolti, e la **cache audio** su disco (da 200 MB a 2 GB, regolabile) rende istantanei riascolti e salti indietro.
-- **Testi sincronizzati** riga per riga o parola per parola, da più fonti: LRCLIB, Apple Music e QQ Music (tramite BetterLyrics), Kugou, Unison, Lyrics.ovh e, in modo sperimentale, YouTube.
-
-### Libreria e offline
-- **Download** dei brani in una cartella a tua scelta, con una sottocartella per ogni playlist, album o artista; notifica con quanto manca, stop con un tocco, menu per scaricare o eliminare l'intera raccolta.
-- **Modifica di tag e copertina** sui brani scaricati.
-- **Copia di riserva** nella cartella dei download (download, preferiti, salvati, cronologia, playlist importate): scegli la stessa cartella dopo una reinstallazione e ritrovi tutto.
-
-### Android Auto
-- Copertina e comandi, ricerca, e le tue playlist sincronizzate con l'app.
-
-### App
-- Tema **Material You** (MLTheme) con i colori presi dalla copertina, vibrazione al tocco regolabile.
-- **Aggiornamenti** direttamente dall'app, dalle release di GitHub.
-- Log dettagliato esportabile, per segnalare i problemi.
-
-## Screenshot
-
 <p align="center">
   <img src="docs/screenshots/2.png" width="180" alt="Ricerca">
   <img src="docs/screenshots/3.png" width="180" alt="Playlist">
@@ -91,60 +31,186 @@ Dal pulsante **Dispositivi** in alto nella Home comandi [Sonara per Windows](htt
   <img src="docs/screenshots/8.png" width="180" alt="Importazione">
   <img src="docs/screenshots/9.png" width="180" alt="Impostazioni">
 </p>
-<p align="center">
-  <img src="docs/screenshots/10.png" width="420" alt="Android Auto">
-</p>
+-->
+
+## In breve
+
+- 🎧 **Si apre e si ascolta**: niente account, niente pubblicità, niente video.
+- 🎚️ **Suono curato**: equalizzatore parametrico, AutoEQ per le tue cuffie, uscita USB esclusiva e bit-perfect.
+- 🔀 **AutoMix**: i brani si passano il testimone a ritmo, con una Modalità DJ per gli Extended Mix.
+- 🎤 **Testi animati** parola per parola, con traduzione e romanizzazione; se mancano, li genera l'AI sul telefono.
+- 📥 **Le tue playlist**: importa quelle pubbliche di Spotify, Deezer e YouTube.
+- 🚗 **Ovunque**: download offline, Android Auto e comando di Sonara sul PC.
+
+## Funzioni
+
+### Home e scoperta
+- **Consigli dai tuoi gusti**: Mix, *Scopri settimanale*, *Novità per te*, artisti simili e scaffali dei generi che ascolti di più. I gusti si calcolano sul telefono da ascolti, salti, mi piace e non mi piace.
+- **In evidenza**: le classifiche di Spotify e Deezer in base al Paese scelto.
+- **Radio** da un brano e **radio infinita**: quando la coda sta finendo, arrivano brani simili.
+- **Generator**: crea una playlist in 9 modi diversi (brani top, recenti, radio, artisti simili, genere, il mio mix, consigli, mai sentiti, la mia libreria).
+- **Ricerca** con suggerimenti mentre scrivi e filtri Brani, Artisti, Album e Playlist.
+- **Nascondi brani lunghi**: un limite di durata, da 5 a 30 minuti.
+
+### Lettore
+- Colori presi dalla copertina, scorri per cambiare brano, trascina in basso per chiudere.
+- **Timer di spegnimento**, coda salvabile come playlist, dissolvenza al cambio brano.
+- Informazioni a scelta sotto il titolo: formato, bitrate, canali, uscita, percorso del segnale e altro.
+- **VU meter** e **analizzatore** con spettro, livelli, fase e PPM.
+- **Avvio rapido**: il brano successivo si prepara in anticipo e la cache su disco (fino a 2 GB) evita di riscaricare i riascolti.
+- Qualità dello streaming separata per Wi-Fi e dati mobili.
+
+### AutoMix
+Spento all'inizio: si accende in *Impostazioni › Riproduzione*. Il motore viene da [LastWave](https://github.com/Clash-Projects/LastWave-native).
+
+- La fine di un brano si sovrappone all'inizio del successivo, **a ritmo** quando i tempi sono vicini, con lo **scambio dei bassi**.
+- **Modalità DJ** per gli Extended Mix: passaggi di 64, 32 o 16 battute, BPM adattati fino al 20% e filtro da console.
+- Toccando il pulsante nel lettore vedi le forme d'onda dei due brani e, se il passaggio non è a tempo, il motivo.
+
+### Equalizzatore e uscita audio
+- **Grafico**, **parametrico** fino a 16 filtri e **AutoEQ** con migliaia di profili di cuffie.
+- Preset da importare ed esportare nei formati AutoEQ / Equalizer APO e Poweramp.
+- **Un profilo per ogni dispositivo**: altoparlante, cuffie, ogni Bluetooth, ogni DAC e Android Auto. Il cambio è automatico.
+
+<details>
+<summary><b>Moduli DSP e uscite Hi-Res</b></summary>
+
+- **DSP**: preamp, toni con frequenza e Q, bassi analogici, aria, chiarezza, stereo e surround, bilanciamento, crossfeed, loudness, volume dinamico, headroom automatico, blocco DC, saturazione morbida, limiter look-ahead e dissolvenze.
+- **Uscita adattiva**: bit e kHz scelti in base al DAC o alle casse, con ricampionamento libsoxr.
+- **USB esclusiva**: driver diretto al DAC, senza il mixer di Android.
+- **Uscita diretta**: AudioTrack DIRECT o AAudio esclusiva sulle uscite del telefono.
+- **Bit-perfect**: niente DSP, niente ricampionamento, niente volume software.
+
+AutoMix non si può usare insieme a USB esclusiva, uscita diretta e bit-perfect: attivando l'uno si spengono gli altri.
+
+</details>
+
+### Testi
+- Sincronizzati **riga per riga o parola per parola**, con quattro stili: Classico, Flow, Halo e Letter Motion.
+- **Traduzione** nella lingua del telefono e **romanizzazione**.
+- **Testo con AI**: se non si trova, lo genera Whisper direttamente sul telefono (serve un telefono arm64; il modello pesa circa 60 o 190 MB).
+- Fonti: LRCLIB, Apple Music e QQ Music (tramite BetterLyrics), Kugou, Unison, Lyrics.ovh e, in via sperimentale, YouTube.
+
+### Importa da Spotify, Deezer e YouTube
+- Incolla il link di una playlist **pubblica** nella barra di ricerca. Quelle di Deezer si trovano anche per nome.
+- I brani si abbinano per **titolo, artista e durata**, anche con l'app chiusa.
+- Le playlist importate si **aggiornano** con un pulsante o da sole, da ogni 6 ore a ogni settimana.
+
+> [!NOTE]
+> Spotify mostra solo i primi 100 brani circa di una playlist pubblica.
+
+### Il brano giusto
+- **Cambia sorgente**: se l'audio è sbagliato o parte il videoclip, scegli un'altra versione ascoltandone l'anteprima.
+- **Controlla durate**: confronta una playlist con le durate ufficiali e propone le correzioni.
+- **Correzione brani** (spenta all'inizio): fa lo stesso da sola, e solo nei casi sicuri.
+
+### Libreria e offline
+- Preferiti, playlist tue, salvati, cronologia e riepilogo degli ascolti.
+- **Download** in una cartella a scelta, divisi per playlist, album o artista, con modifica di tag e copertina.
+- Esportazione delle playlist in **.m3u8**.
+- **Copia di riserva** nella cartella dei download: dopo una reinstallazione scegli la stessa cartella e ritrovi tutto.
+- **Cambio telefono**: libreria, gusti e impostazioni in un solo file, intero o a scelta.
+
+### Android Auto
+Copertina, comandi, ricerca e le tue playlist, album e artisti.
+
+## Sonara Connect
+
+Dal pulsante **Dispositivi** in alto nella Home comandi [**Sonara per Windows**](https://github.com/marco90-cyber/Sonara4windows) sullo stesso Wi-Fi. Si abbina una volta con un codice di 6 cifre, poi puoi:
+
+- comandare il PC dal telefono, cercare e far suonare un brano;
+- passare la musica dal telefono al PC e viceversa;
+- sincronizzare libreria, playlist e gusti, quando lo decidi tu.
 
 ## Installazione
 
-1. Apri la pagina delle [**release**](https://github.com/marco90-cyber/Sonara/releases/latest) dal telefono.
-2. Scarica l'ultimo file `Sonara-1.0.N.apk` e aprilo (Android chiederà il permesso di installare da questa fonte).
-3. Al primo avvio, se vuoi scaricare i brani, scegli la cartella dove salvarli.
+1. Apri dal telefono la pagina dell'[**ultima versione**](https://github.com/marco90-cyber/Sonara/releases/latest).
+2. Scarica `Sonara-1.0.N.apk` e aprilo. Android chiede il permesso di installare da questa fonte.
+3. Segui il benvenuto: notifiche, cartella dei download, Paese, generi e artisti preferiti.
 
-Requisiti: **Android 8.0 o successivo**. Le versioni successive si aggiornano da sole dalle Impostazioni › Aggiornamenti.
+Serve **Android 8.0 o successivo**. All'avvio Sonara controlla se c'è una versione nuova e la scarica dall'app, con la tua conferma.
 
 ## Come si usa
 
 | Voglio… | Faccio così |
 |---|---|
-| Cercare un brano o una playlist | Barra di ricerca in alto nella Home, poi scelgo il filtro |
-| Importare una playlist | Incollo il link nella barra di ricerca, oppure cerco per nome nel filtro Playlist |
-| Tenere aggiornate le importate | Pulsante ↻ nella playlist, oppure Impostazioni › Playlist importate › Aggiorna da sole |
-| Ascoltare offline | Pulsante Scarica in una playlist, album o artista |
-| Salvare una playlist | Segnalibro accanto a Riproduci |
-| Cambiare il suono | Scheda EQ, oppure Impostazioni › Equalizzatore |
-| Ritrovare tutto dopo una reinstallazione | Scelgo la stessa cartella dei download |
+| Importare una playlist | Incollo il link nella barra di ricerca |
+| Ascoltare offline | Pulsante **Scarica** in una playlist, un album o un artista |
+| Salvare una playlist, un album o un artista | Segnalibro accanto a **Riproduci** |
+| Correggere un audio sbagliato | Menu ⋮ del brano › **Cambia sorgente** |
+| Sistemare il suono delle cuffie | Scheda **EQ** › AutoEQ |
+| Mixare i brani | Impostazioni › Riproduzione › **AutoMix** |
+| Comandare il PC | **Dispositivi** in alto nella Home |
+| Cambiare telefono | Impostazioni › **Esporta e importa** |
+| Ripartire da zero | Impostazioni › **Dati e ripristino** |
+
+## Domande frequenti
+
+<details>
+<summary><b>Compare «conferma di non essere un bot»</b></summary>
+
+YouTube a volte blocca una rete. Sonara mostra un avviso che apre YouTube per confermare; i token anti-bot li genera da sola.
+
+</details>
+
+<details>
+<summary><b>Dove finiscono i miei dati?</b></summary>
+
+Libreria, gusti e cronologia restano sul telefono: Sonara non ha un proprio server. Per funzionare contatta YouTube e, quando servono, le fonti di testi e copertine, Spotify, Deezer, iTunes, Google Traduttore e GitHub.
+
+</details>
+
+<details>
+<summary><b>Un brano dura più del normale o è un'altra canzone</b></summary>
+
+Usa **Cambia sorgente** dal menu del brano, oppure accendi **Correggi i brani da soli** nelle Impostazioni.
+
+</details>
 
 ## Compilare da sorgente
 
-L'app è scritta in **Kotlin** con **Jetpack Compose** (Material Design 3); il motore audio e il DSP sono in **C++** (JNI, Oboe).
+**Kotlin** e **Jetpack Compose** (Material 3) per l'app, **C++** (JNI, Oboe) per il motore audio.
 
-- Servono Android Studio (o JDK 17), Android SDK 35, NDK e CMake.
-- La build ufficiale la fa [GitHub Actions](.github/workflows/build.yml) a ogni push su `main`: esegue i test del DSP nativo e quelli Kotlin, firma l'APK con un keystore privato e lo pubblica nelle release.
-- La release è firmata solo se sono presenti i segreti del keystore: per una build tua usa una firma tua.
+```bash
+git clone https://github.com/marco90-cyber/Sonara.git
+cd Sonara
+gradle :app:testDebugUnitTest   # test
+gradle :app:assembleDebug       # APK di prova
+```
 
-Struttura del codice (`app/src/main/java/com/marco/mlplayer`):
+Servono JDK 17, Gradle 8.9, Android SDK 35, NDK e CMake. A ogni push su `main` [GitHub Actions](.github/workflows/build.yml) esegue i test, firma l'APK e lo pubblica nelle release; per una release tua serve una tua firma.
+
+<details>
+<summary><b>Struttura del codice</b></summary>
+
+I pacchetti sono in `app/src/main/java/com/marco/mlplayer`.
 
 | Cartella | Contenuto |
 |---|---|
-| `yt/` | YouTube Music (ricerca, stream), download, preferiti, copia di riserva, importazione delle playlist |
-| `audio/` | Motore audio, DSP, equalizzatore, servizi di riproduzione, download e importazione |
-| `lyrics/` | Fonti dei testi e loro formati |
+| `yt/` | YouTube Music, consigli, download, importazione, copia di riserva |
+| `audio/` | Motore audio, DSP, profili EQ, uscite dirette, servizi |
+| `automix/` | Analisi dei brani e passaggi di AutoMix |
+| `connect/` | Sonara Connect |
+| `lyrics/`, `ai/` | Fonti dei testi, traduzione e generazione con Whisper |
+| `tags/` | Tag e copertine nei file scaricati |
 | `ui/` | Schermate in Compose |
-| `data/` | Impostazioni e modelli |
-| `usbaudio/` | Modulo per l'uscita USB esclusiva |
+| `data/`, `util/`, `feedback/` | Impostazioni e modelli, utilità, vibrazione |
+
+Fuori da lì: `app/src/main/cpp` (DSP e uscite native), `usbaudio/` (driver USB) e `archivio/` (vecchia grafica Hi-Fi, non compilata).
+
+</details>
 
 ## Contribuire
 
-Segnalazioni e proposte sono benvenute: apri una [issue](https://github.com/marco90-cyber/Sonara/issues) (allega il log da Impostazioni › Debug › Esporta log) o scrivi nel gruppo Telegram di MLapps. Chi vuole dare una mano allo sviluppo è il benvenuto.
+Segnalazioni e proposte sono benvenute: apri una [issue](https://github.com/marco90-cyber/Sonara/issues) e allega il log (*Impostazioni › Debug › Esporta log*), oppure scrivi nel gruppo Telegram di MLapps. Chi vuole dare una mano allo sviluppo è il benvenuto.
 
 ## Note legali
 
-Sonara non è affiliata né approvata da YouTube, Google, Spotify o Deezer; i nomi appartengono ai rispettivi proprietari. L'app è pensata per uso personale e legge soltanto contenuti pubblici. Sei tu a rispettare i termini dei servizi e le leggi sul diritto d'autore del tuo Paese.
+Sonara non è affiliata né approvata da YouTube, Google, Spotify o Deezer; i nomi appartengono ai rispettivi proprietari. L'app è pensata per uso personale e legge soltanto contenuti pubblici, con interfacce non ufficiali che possono smettere di funzionare. Sei tu a rispettare i termini dei servizi e le leggi sul diritto d'autore del tuo Paese.
 
 ## Crediti
 
-[NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), [Media3](https://github.com/androidx/media), [OkHttp](https://github.com/square/okhttp), [Oboe](https://github.com/google/oboe), [libsoxr](https://sourceforge.net/projects/soxr/), [jaudiotagger](https://github.com/ijabz/jaudiotagger), [Coil](https://github.com/coil-kt/coil), [AutoEQ](https://github.com/jaakkopasanen/AutoEq), [LRCLIB](https://lrclib.net), [BetterLyrics](https://github.com/boidushya/better-lyrics), [LastWave](https://github.com/Clash-Projects/LastWave-native) (motore AutoMix e generatore dei token anti-bot), [Tryptify](https://github.com/tryptz/Tryptify) e l'Audio EQ Cookbook di Robert Bristow-Johnson. Dettagli e licenze in [NOTICE](NOTICE).
+[NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), [Media3](https://github.com/androidx/media), [OkHttp](https://github.com/square/okhttp), [Oboe](https://github.com/google/oboe), [libsoxr](https://sourceforge.net/projects/soxr/), [jaudiotagger](https://github.com/ijabz/jaudiotagger), [Coil](https://github.com/coil-kt/coil), [AutoEQ](https://github.com/jaakkopasanen/AutoEq), [LRCLIB](https://lrclib.net), [BetterLyrics](https://github.com/boidushya/better-lyrics), [LastWave](https://github.com/Clash-Projects/LastWave-native) (AutoMix, uscite audio dirette, stile della Libreria e dei testi, Generator, token anti-bot), [decent-player](usbaudio/LICENSE) (driver USB), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), il [decoder FFmpeg di Jellyfin](https://github.com/jellyfin/jellyfin-androidx-media), [Tryptify](https://github.com/tryptz/Tryptify) e l'Audio EQ Cookbook di Robert Bristow-Johnson. Dettagli e licenze in [NOTICE](NOTICE).
 
 ## Licenza
 
