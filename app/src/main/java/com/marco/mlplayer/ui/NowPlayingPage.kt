@@ -61,7 +61,6 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Timeline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -74,7 +73,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -102,7 +100,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.marco.mlplayer.data.Track
 import com.marco.mlplayer.data.rememberCover
 import com.marco.mlplayer.ui.automix.AutoMixBadge
@@ -110,13 +107,12 @@ import com.marco.mlplayer.ui.automix.AutoMixPopupHost
 import com.marco.mlplayer.ui.automix.AutoMixPopupState
 import com.marco.mlplayer.ui.automix.PlayProgress
 import com.marco.mlplayer.ui.automix.autoMixIdentity
+import com.marco.mlplayer.util.dayMonth
 import com.marco.mlplayer.util.khz
 import com.marco.mlplayer.util.mmss
 import com.marco.mlplayer.yt.Yt
 import com.marco.mlplayer.yt.YtDownloads
 import com.marco.mlplayer.yt.YtTaste
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.log10
@@ -436,10 +432,7 @@ fun NowPlayingPage(env: AppEnv) {
                 modifier = Modifier.fillMaxWidth().clickable { fb.tapScreen(); env.showQueue = true },
             ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.MusicNote, null, tint = cs.onPrimaryContainer)
-                        if (next.coverUrl.isNotBlank()) AsyncImage(next.coverUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    }
+                    CoverThumb(next.coverUrl, 44.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Prossimo brano", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
@@ -466,7 +459,6 @@ fun QueueSheet(env: AppEnv) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (e.queueIndex - 2).coerceAtLeast(0))
     var saving by remember { mutableStateOf(false) }
-    var saveName by remember { mutableStateOf("") }
     val queueItems = tracks.mapNotNull { Yt.itemOf(it) }
     ModalBottomSheet(onDismissRequest = { env.showQueue = false }, sheetState = state, containerColor = cs.surfaceContainerLow) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -477,7 +469,7 @@ fun QueueSheet(env: AppEnv) {
             )
             TextButton(
                 enabled = queueItems.isNotEmpty(),
-                onClick = { saveName = "Coda del ${SimpleDateFormat("d MMM", Locale.getDefault()).format(Date())}"; saving = true },
+                onClick = { saving = true },
             ) { Text("Salva come playlist") }
         }
         LazyColumn(state = list, modifier = Modifier.fillMaxWidth()) {
@@ -505,19 +497,11 @@ fun QueueSheet(env: AppEnv) {
         }
         Spacer(Modifier.height(16.dp))
     }
-    if (saving) AlertDialog(
-        onDismissRequest = { saving = false },
-        title = { Text("Salva la coda come playlist") },
-        text = { OutlinedTextField(value = saveName, onValueChange = { saveName = it }, singleLine = true, label = { Text("Nome") }) },
-        confirmButton = {
-            TextButton(onClick = {
-                val p = env.app.ytStore.createPlaylist(saveName, queueItems)
-                saving = false
-                env.message = "Playlist «${p.name}» creata con ${p.items.size} brani"
-            }) { Text("Salva") }
-        },
-        dismissButton = { TextButton(onClick = { saving = false }) { Text("Annulla") } },
-    )
+    if (saving) NameDialog("Salva la coda come playlist", "Coda del ${dayMonth()}", "Salva", onDismiss = { saving = false }) { name ->
+        val p = env.app.ytStore.createPlaylist(name, queueItems)
+        saving = false
+        env.message = "Playlist «${p.name}» creata con ${p.items.size} brani"
+    }
 }
 
 /** Apre la pagina dell'artista (il primo se sono più d'uno): lo cerco su YouTube Music e lo mostro nella Home. */

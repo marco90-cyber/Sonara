@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timer
@@ -54,7 +53,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -158,12 +156,7 @@ fun LibraryPage(env: AppEnv) {
             var list = items
             if (LibUi.page == 0) {
                 // Preferiti: ricerca e ordine
-                OutlinedTextField(
-                    value = LibUi.favQuery, onValueChange = { LibUi.favQuery = it },
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true, shape = RoundedCornerShape(28.dp),
-                    placeholder = { Text("Cerca nei preferiti") },
-                    leadingIcon = { Icon(Icons.Filled.Search, null) },
-                )
+                SearchField(LibUi.favQuery, "Cerca nei preferiti") { LibUi.favQuery = it }
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Recenti", "A-Z", "Artista").forEachIndexed { i, l ->
                         FilterChip(selected = LibUi.favSort == i, onClick = { LibUi.favSort = i }, label = { Text(l) })
@@ -281,9 +274,7 @@ private fun CollectionView(
     }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Indietro") }
-            }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Indietro") }
         }
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -414,12 +405,7 @@ private fun SavedSection(env: AppEnv) {
     val shown = saved.filter { e ->
         (kind == null || e.kind == kind) && (q.isEmpty() || norm(e.title).contains(q) || norm(e.subtitle).contains(q))
     }.let { l -> if (LibUi.savedSort == 1) l.sortedBy { norm(it.title) } else l }
-    OutlinedTextField(
-        value = LibUi.savedQuery, onValueChange = { LibUi.savedQuery = it },
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true, shape = RoundedCornerShape(28.dp),
-        placeholder = { Text("Cerca nei salvati") },
-        leadingIcon = { Icon(Icons.Filled.Search, null) },
-    )
+    SearchField(LibUi.savedQuery, "Cerca nei salvati") { LibUi.savedQuery = it }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         kinds.forEachIndexed { i, (k, label) ->
             val n = if (k == null) saved.size else saved.count { it.kind == k }
@@ -509,13 +495,7 @@ private fun DownloadsSection(env: AppEnv) {
                     .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier.size(52.dp).clip(if (g.kind == "Artists") CircleShape else RoundedCornerShape(10.dp)).background(cs.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.QueueMusic, null, tint = cs.onPrimaryContainer)
-                    if (g.thumb.isNotBlank()) AsyncImage(g.thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                }
+                CoverThumb(g.thumb, 52.dp, Icons.Filled.QueueMusic, if (g.kind == "Artists") CircleShape else RoundedCornerShape(10.dp))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(g.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -562,12 +542,11 @@ private fun PlaylistsSection(env: AppEnv) {
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
     if (open != null) {
         Column(Modifier.fillMaxSize()) {
             BackRow(open.name) { LibUi.myOpen = null }
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { name = open.name; renaming = true }) { Text("Rinomina") }
+                OutlinedButton(onClick = { renaming = true }) { Text("Rinomina") }
                 OutlinedButton(
                     enabled = open.items.isNotEmpty(),
                     onClick = {
@@ -589,13 +568,10 @@ private fun PlaylistsSection(env: AppEnv) {
                 TrackList(env, TrackFilter.limit(open.items), onRemove = { st.removeFromPlaylist(open.id, it.videoId) })
             }
         }
-        if (renaming) AlertDialog(
-            onDismissRequest = { renaming = false },
-            title = { Text("Rinomina la playlist") },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { st.renamePlaylist(open.id, name); renaming = false }) { Text("Salva") } },
-            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Annulla") } },
-        )
+        if (renaming) NameDialog("Rinomina la playlist", open.name, "Salva", onDismiss = { renaming = false }) { name ->
+            st.renamePlaylist(open.id, name)
+            renaming = false
+        }
         if (deleting) AlertDialog(
             onDismissRequest = { deleting = false },
             title = { Text("Eliminare la playlist?") },
@@ -606,7 +582,7 @@ private fun PlaylistsSection(env: AppEnv) {
         return
     }
     Column(Modifier.fillMaxSize()) {
-        FilledTonalButton(onClick = { name = ""; creating = true }, modifier = Modifier.padding(vertical = 8.dp)) {
+        FilledTonalButton(onClick = { creating = true }, modifier = Modifier.padding(vertical = 8.dp)) {
             Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Nuova playlist")
         }
         if (st.myPlaylists.isEmpty()) {
@@ -619,10 +595,7 @@ private fun PlaylistsSection(env: AppEnv) {
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { env.feedback.tapScreen(); LibUi.myOpen = p.id }.padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.QueueMusic, null, tint = cs.onPrimaryContainer)
-                        p.items.firstOrNull()?.let { AsyncImage(it.cover, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-                    }
+                    CoverThumb(p.items.firstOrNull()?.cover, 56.dp, Icons.Filled.QueueMusic)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -632,13 +605,10 @@ private fun PlaylistsSection(env: AppEnv) {
             }
         }
     }
-    if (creating) AlertDialog(
-        onDismissRequest = { creating = false },
-        title = { Text("Nuova playlist") },
-        text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Nome") }) },
-        confirmButton = { TextButton(onClick = { val p = st.createPlaylist(name); LibUi.myOpen = p.id; creating = false }) { Text("Crea") } },
-        dismissButton = { TextButton(onClick = { creating = false }) { Text("Annulla") } },
-    )
+    if (creating) NameDialog("Nuova playlist", "", "Crea", onDismiss = { creating = false }) { name ->
+        LibUi.myOpen = st.createPlaylist(name).id
+        creating = false
+    }
 }
 
 /** Riepilogo degli ascolti: totali, artisti e brani più ascoltati, generi preferiti (dai punteggi). */

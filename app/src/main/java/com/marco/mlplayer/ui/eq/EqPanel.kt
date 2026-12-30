@@ -36,8 +36,6 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -218,25 +216,10 @@ fun EqPanel(env: AppEnv, appName: String, header: @Composable () -> Unit = {}) {
     }
 
     if (saveDialog) {
-        var name by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { saveDialog = false },
-            containerColor = Ml.dialog, titleContentColor = Ml.text, textContentColor = Ml.text,
-            title = { Text("Salva preset") },
-            text = {
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it.take(24) }, singleLine = true, label = { Text("Nome") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Ml.text, unfocusedTextColor = Ml.text, focusedBorderColor = Ml.primary,
-                        unfocusedBorderColor = Ml.outlineVariant, focusedLabelColor = Ml.primary, unfocusedLabelColor = Ml.textDim, cursorColor = Ml.primary,
-                    )
-                )
-            },
-            confirmButton = {
-                TextButton(enabled = name.isNotBlank(), onClick = { settings.saveUserPreset(name, s.eqPart()); saveDialog = false }) { Text("Salva") }
-            },
-            dismissButton = { TextButton(onClick = { saveDialog = false }) { Text("Annulla") } },
-        )
+        MlNameDialog("Salva preset", "", onDismiss = { saveDialog = false }, maxLength = 24, onSave = { name ->
+            settings.saveUserPreset(name, s.eqPart())
+            saveDialog = false
+        })
     }
     message?.let { m -> InfoDialog(appName, m) { message = null } }
 }

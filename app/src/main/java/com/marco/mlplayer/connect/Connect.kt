@@ -44,7 +44,7 @@ data class RemoteState(
     }
 }
 
-enum class SyncMode(val wire: String, val label: String) { Sync("sync", "Sincronizza ora"), Push("push", "Invia al PC"), Pull("pull", "Prendi dal PC") }
+enum class SyncMode(val label: String) { Sync("Sincronizza ora"), Push("Invia al PC"), Pull("Prendi dal PC") }
 
 /**
  * Sonara Connect: comanda Sonara per Windows sulla rete di casa, passa la musica tra telefono e PC e trasferisce i dati.

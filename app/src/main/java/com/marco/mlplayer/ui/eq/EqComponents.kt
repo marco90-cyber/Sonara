@@ -128,6 +128,44 @@ internal fun InfoDialog(title: String, text: String, onDismiss: () -> Unit) {
     )
 }
 
+/** Colori dei campi di testo dell'equalizzatore. */
+@Composable
+internal fun mlFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Ml.text, unfocusedTextColor = Ml.text, focusedBorderColor = Ml.primary,
+    unfocusedBorderColor = Ml.outlineVariant, focusedLabelColor = Ml.primary, unfocusedLabelColor = Ml.textDim, cursorColor = Ml.primary,
+)
+
+/**
+ * Finestra con il campo del nome (preset, cuffia, profilo). Con [onSave] ha il tasto Salva, attivo solo con un nome
+ * scritto (o sempre, con [allowBlank]); senza, le scelte sono in [extra].
+ */
+@Composable
+internal fun MlNameDialog(
+    title: String, initial: String, onDismiss: () -> Unit, onSave: ((String) -> Unit)? = null,
+    label: String = "Nome", maxLength: Int = 40, allowBlank: Boolean = false,
+    extra: @Composable (String) -> Unit = {},
+) {
+    var name by remember { mutableStateOf(initial.take(maxLength)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Ml.dialog, titleContentColor = Ml.text, textContentColor = Ml.text,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it.take(maxLength) }, singleLine = true, label = { Text(label) },
+                    colors = mlFieldColors(),
+                )
+                extra(name)
+            }
+        },
+        confirmButton = {
+            if (onSave != null) TextButton(enabled = allowBlank || name.isNotBlank(), onClick = { onSave(name) }) { Text("Salva") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
+    )
+}
+
 /** Slider con etichetta e valore. */
 @Composable
 internal fun LabeledSlider(
@@ -218,12 +256,7 @@ internal fun NumField(
             if (focused && !st.isFocused) commit()
             focused = st.isFocused
         },
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = Ml.text, unfocusedTextColor = Ml.text,
-            focusedLabelColor = Ml.primary, unfocusedLabelColor = Ml.textDim,
-            focusedBorderColor = Ml.primary, unfocusedBorderColor = Ml.outlineVariant,
-            cursorColor = Ml.primary,
-        )
+        colors = mlFieldColors(),
     )
 }
 

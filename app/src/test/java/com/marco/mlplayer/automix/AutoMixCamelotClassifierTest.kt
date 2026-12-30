@@ -6,70 +6,41 @@ import com.marco.mlplayer.automix.analysis.AutoMixCamelotClassifier
 import com.marco.mlplayer.automix.analysis.HarmonicCompatibilityTier
 import com.marco.mlplayer.automix.api.CamelotKey
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AutoMixCamelotClassifierTest {
 
+    private fun tier(out: String, incoming: String) =
+        AutoMixCamelotClassifier.compatibility(CamelotKey(out), CamelotKey(incoming))
+
     @Test
-    fun evaluateCompatibility_tier1IdenticalAndRelativeKeys() {
-        val key8A = CamelotKey("8A") // A Minor
-        val key8B = CamelotKey("8B") // C Major
-
-        // Exact match
-        val same = AutoMixCamelotClassifier.evaluateCompatibility(key8A, key8A)
-        assertEquals(HarmonicCompatibilityTier.PERFECT_LOCK, same.tier)
-        assertEquals(1.0f, same.score, 0.001f)
-
-        // Relative major/minor (same number, different letter)
-        val relative = AutoMixCamelotClassifier.evaluateCompatibility(key8A, key8B)
-        assertEquals(HarmonicCompatibilityTier.PERFECT_LOCK, relative.tier)
-        assertEquals(0.95f, relative.score, 0.001f)
+    fun identicalAndRelativeKeysLock() {
+        assertEquals(HarmonicCompatibilityTier.PERFECT_LOCK, tier("8A", "8A"))
+        assertEquals(HarmonicCompatibilityTier.PERFECT_LOCK, tier("8A", "8B"))
     }
 
     @Test
-    fun evaluateCompatibility_tier1AdjacentWheelKeys() {
-        val key8A = CamelotKey("8A")
-        val key9A = CamelotKey("9A") // +1 step
-        val key7A = CamelotKey("7A") // -1 step
-
-        val plus1 = AutoMixCamelotClassifier.evaluateCompatibility(key8A, key9A)
-        assertEquals(HarmonicCompatibilityTier.PERFECT_LOCK, plus1.tier)
-        assertEquals(0.90f, plus1.score, 0.001f)
-
-        val minus1 = AutoMixCamelotClassifier.evaluateCompatibility(key8A, key7A)
-        assertEquals(HarmonicCompatibilityTier.PERFECT_LOCK, minus1.tier)
-        assertEquals(0.90f, minus1.score, 0.001f)
+    fun adjacentWheelKeysLock() {
+        assertEquals(HarmonicCompatibilityTier.PERFECT_LOCK, tier("8A", "9A"))
+        assertEquals(HarmonicCompatibilityTier.PERFECT_LOCK, tier("8A", "7A"))
+        // la ruota è circolare: 12 e 1 sono vicini
+        assertEquals(HarmonicCompatibilityTier.PERFECT_LOCK, tier("12B", "1B"))
     }
 
     @Test
-    fun evaluateCompatibility_tier2EnergyLift() {
-        val key8A = CamelotKey("8A")
-        val key10A = CamelotKey("10A") // +2 steps (Energy lift)
-
-        val evaluation = AutoMixCamelotClassifier.evaluateCompatibility(key8A, key10A, tempoDeltaPercent = 2.0f)
-        assertEquals(HarmonicCompatibilityTier.ENERGY_OR_MODAL, evaluation.tier)
-        assertEquals(0.80f, evaluation.score, 0.001f)
-        assertEquals(1, evaluation.suggestedPitchShiftSemitones)
+    fun energyLiftAndParallelMode() {
+        assertEquals(HarmonicCompatibilityTier.ENERGY_OR_MODAL, tier("8A", "10A"))
+        assertEquals(HarmonicCompatibilityTier.ENERGY_OR_MODAL, tier("5A", "8B"))
     }
 
     @Test
-    fun evaluateCompatibility_tier3DissonantKeys() {
-        val key8A = CamelotKey("8A")
-        val key2A = CamelotKey("2A") // 6 steps apart (tritone / dissonant)
-
-        val evaluation = AutoMixCamelotClassifier.evaluateCompatibility(key8A, key2A)
-        assertEquals(HarmonicCompatibilityTier.DISSONANT, evaluation.tier)
-        assertTrue(evaluation.score <= 0.60f)
+    fun farKeysAreDissonant() {
+        assertEquals(HarmonicCompatibilityTier.DISSONANT, tier("8A", "2A"))
+        assertEquals(HarmonicCompatibilityTier.DISSONANT, tier("8A", "9B"))
     }
 
     @Test
-    fun evaluateCompatibility_unknownKeyUsesFallbackFactor() {
-        val valid = CamelotKey("8A")
-        val unknown = CamelotKey.UNKNOWN
-
-        val eval = AutoMixCamelotClassifier.evaluateCompatibility(valid, unknown)
-        assertEquals(HarmonicCompatibilityTier.DISSONANT, eval.tier)
-        assertEquals(AutoMixCamelotClassifier.UNKNOWN_HARMONIC_DISTANCE_FACTOR, eval.score, 0.001f)
+    fun unknownKeyIsDissonant() {
+        assertEquals(HarmonicCompatibilityTier.DISSONANT, AutoMixCamelotClassifier.compatibility(CamelotKey("8A"), CamelotKey.UNKNOWN))
     }
 }

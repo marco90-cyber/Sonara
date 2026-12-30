@@ -23,19 +23,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +78,7 @@ private const val NG = 256
 private const val PUB_EVERY = 8       // numeri aggiornati ogni ~0,26 s
 private const val HOLD_FRAMES = 60    // tenuta dei massimi (~2 s)
 private const val FALL_NUM = 0.25f    // discesa automatica dei massimi (dB per aggiornamento)
+private const val PPM_REF = -12f     // tacca di riferimento del PPM (dBFS)
 private const val SILENCE_MS = 300L   // senza nuovi campioni per questo tempo si considera silenzio
 
 private fun toDb(v: Float): Float = if (v <= 1e-5f) FLOOR else max(FLOOR, 20f * log10(v))
@@ -99,14 +96,8 @@ private class AnalyzerState {
     var tick by mutableIntStateOf(0)
 
     // Testi osservabili: cambiano ad ogni aggiornamento, quindi la UI li ridisegna sempre.
-    var txtPeak by mutableStateOf("")
-    var txtRms by mutableStateOf("")
-    var txtPhase by mutableStateOf("")
     var txtBand by mutableStateOf("")
     var txtBandVal by mutableStateOf("")
-    var txtPpm0 by mutableStateOf("")
-    var txtPpm1 by mutableStateOf("")
-    var buffers by mutableStateOf("")
 
     // finestra per i numeri: aggiornati ~4 volte al secondo (picco vero = massimo, RMS = media di potenza)
     private val wTp = FloatArray(2) { FLOOR }
@@ -166,20 +157,14 @@ private class AnalyzerState {
                 wRms[c] = 0.0
             }
             wN = 0
-            publishTexts(an, sel)
+            publishTexts(sel)
         }
     }
 
-    private fun publishTexts(an: Analyzer, sel: Int) {
-        txtPeak = "PICCO VERO   L ${fdb(tpShown[0])}/${fdb(tpMax[0])}  R ${fdb(tpShown[1])}/${fdb(tpMax[1])}"
-        txtRms = "RMS          L ${fdb(rmsShown[0])}/${fdb(rmsMax[0])}  R ${fdb(rmsShown[1])}/${fdb(rmsMax[1])}"
-        txtPhase = "Fase " + String.format(Locale.ITALY, "%+.2f", corr)
+    private fun publishTexts(sel: Int) {
         val b = sel.coerceIn(0, NB - 1)
-        txtBand = "1/3 ott. ${fmtHz(bandFreq(b))}"
+        txtBand = fmtHz(bandFreq(b))
         txtBandVal = "${fdb(bands[b])} / ${fdb(bandPeak[b])} dBFS"
-        txtPpm0 = "${fdb(ppm[0])}/${fdb(ppmMax[0])}"
-        txtPpm1 = "${fdb(ppm[1])}/${fdb(ppmMax[1])}"
-        buffers = "campioni ricevuti: ${an.published}"
     }
 
     private fun step(an: Analyzer) {
@@ -293,16 +278,13 @@ private fun adj(db: Float, sens: Float): Float = if (db <= -89f) FLOOR else db +
 
 private fun dbFrac(db: Float, min: Float = -60f): Float = ((db - min) / -min).coerceIn(0f, 1f)
 
-
 // ---------------------------------------------------------------- interfaccia
 
 /** Analizzatore a tutta pagina: spettro, livelli, fase, PPM e sensibilità, in schede Material. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnalyzerPage(env: AppEnv) {
     val an = env.engine.analyzer
     val st = remember { AnalyzerState() }
-    val cs = MaterialTheme.colorScheme
 
     DisposableEffect(Unit) {
         an.acquire()
@@ -319,20 +301,11 @@ fun AnalyzerPage(env: AppEnv) {
 
     val sens = env.settings.analyzerSens.toFloat()
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text("Analizzatore") },
-            navigationIcon = {
-                IconButton(onClick = { env.feedback.tapScreen(); env.overlay = Overlay.None }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Indietro")
-                }
-            },
-            actions = {
-                IconButton(onClick = { env.feedback.tapScreen(); env.analyzerResetToken++ }) {
-                    Icon(Icons.Filled.RestartAlt, contentDescription = "Azzera i picchi")
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.surface),
-        )
+        PageBar(env, "Analizzatore") {
+            IconButton(onClick = { env.feedback.tapScreen(); env.analyzerResetToken++ }) {
+                Icon(Icons.Filled.RestartAlt, contentDescription = "Azzera i picchi")
+            }
+        }
         Column(
             Modifier
                 .weight(1f)
@@ -346,7 +319,7 @@ fun AnalyzerPage(env: AppEnv) {
             LevelsCard(st, sens)
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PhaseCard(st, sens, Modifier.weight(1f).fillMaxHeight())
-                PpmCard(env, st, sens, Modifier.weight(1f).fillMaxHeight())
+                PpmCard(st, sens, Modifier.weight(1f).fillMaxHeight())
             }
             SensCard(env)
         }
@@ -433,7 +406,7 @@ private fun SpectrumCard(env: AppEnv, st: AnalyzerState, sens: Float) {
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(st.txtBand.removePrefix("1/3 ott. "), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(st.txtBand, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             Text(st.txtBandVal, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         }
     }
@@ -542,12 +515,11 @@ private fun PhaseCard(st: AnalyzerState, sens: Float, modifier: Modifier) {
 }
 
 @Composable
-private fun PpmCard(env: AppEnv, st: AnalyzerState, sens: Float, modifier: Modifier) {
+private fun PpmCard(st: AnalyzerState, sens: Float, modifier: Modifier) {
     @Suppress("UNUSED_VARIABLE") val t = st.tick
     AnCard("PPM", "picco", modifier) {
-        val ref = env.settings.meterRef.toFloat()
         for (c in 0..1) {
-            PpmArc(if (c == 0) "L" else "R", adj(st.ppm[c], sens), adj(st.ppmMax[c], sens), st.ppm[c], ref, st)
+            PpmArc(if (c == 0) "L" else "R", adj(st.ppm[c], sens), adj(st.ppmMax[c], sens), st.ppm[c], st)
         }
         Text("dBFS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -555,7 +527,7 @@ private fun PpmCard(env: AppEnv, st: AnalyzerState, sens: Float, modifier: Modif
 
 /** Mezzo anello da −40 a 0 dBFS: riempito fino al valore, segno al massimo e al riferimento. */
 @Composable
-private fun PpmArc(label: String, value: Float, peak: Float, real: Float, ref: Float, st: AnalyzerState) {
+private fun PpmArc(label: String, value: Float, peak: Float, real: Float, st: AnalyzerState) {
     val cs = MaterialTheme.colorScheme
     val hot = hotColor()
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -581,7 +553,7 @@ private fun PpmArc(label: String, value: Float, peak: Float, real: Float, ref: F
                     Offset(cx + cos(a) * (rr + stroke * 0.6f), cy + sin(a) * (rr + stroke * 0.6f)), w
                 )
             }
-            tick(ref, cs.tertiary, 2.dp.toPx())
+            tick(PPM_REF, cs.tertiary, 2.dp.toPx())
             if (peak > minDb) tick(peak, cs.onSurface, 2.dp.toPx())
         }
         Spacer(Modifier.width(10.dp))

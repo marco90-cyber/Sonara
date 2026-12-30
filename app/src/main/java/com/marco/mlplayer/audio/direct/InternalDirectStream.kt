@@ -14,13 +14,9 @@ class InternalDirectStream : AutoCloseable {
     data class Probe(
         val status: Int,
         val exclusive: Boolean,
-        val mmap: Boolean,
         val sampleRateHz: Int,
         val channelCount: Int,
         val encoding: Int,
-        val deviceId: Int,
-        val framesPerBurst: Int,
-        val bufferCapacityFrames: Int,
     ) {
         val usable: Boolean get() = status == 0 && exclusive && sampleRateHz > 0 && encoding >= 0
     }
@@ -29,9 +25,6 @@ class InternalDirectStream : AutoCloseable {
         val sampleRateHz: Int,
         val channelCount: Int,
         val encoding: Int,
-        val deviceId: Int,
-        val deviceBufferFrames: Int,
-        val mmap: Boolean,
     )
 
     private var handle: Long = if (NATIVE_AVAILABLE) runCatching { nativeCreate() }.getOrDefault(0L) else 0L
@@ -81,7 +74,7 @@ class InternalDirectStream : AutoCloseable {
         if (handle == 0L) return null
         val v = runCatching { nativeInfo(handle) }.getOrNull() ?: return null
         if (v.size < 6 || v[0] <= 0) return null
-        return Info(v[0], v[1], v[2], v[3], v[4], v[5] == 1)
+        return Info(v[0], v[1], v[2])
     }
 
     override fun close() {
@@ -125,7 +118,7 @@ class InternalDirectStream : AutoCloseable {
             if (!NATIVE_AVAILABLE) return null
             val v = runCatching { nativeProbe(channelCount) }.getOrNull() ?: return null
             if (v.size < 9) return null
-            return Probe(v[0], v[1] == 1, v[2] == 1, v[3], v[4], v[5], v[6], v[7], v[8])
+            return Probe(v[0], v[1] == 1, v[3], v[4], v[5])
         }
 
         @JvmStatic private external fun nativeProbe(channelCount: Int): IntArray

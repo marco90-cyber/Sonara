@@ -15,13 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -177,13 +173,7 @@ private fun OffRow(
                         style = MaterialTheme.typography.labelMedium, color = cs.primary,
                     )
                 }
-                IconButton(onClick = onPreview) {
-                    when {
-                        previewLoading -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                        previewing -> Icon(Icons.Filled.Stop, contentDescription = "Ferma l'anteprima", tint = cs.primary)
-                        else -> Icon(Icons.Filled.PlayArrow, contentDescription = "Ascolta l'anteprima")
-                    }
-                }
+                PreviewButton(previewing, previewLoading, onPreview)
                 if (applied) {
                     Icon(Icons.Filled.Check, contentDescription = "Fatto", tint = cs.primary, modifier = Modifier.padding(horizontal = 12.dp))
                 } else {

@@ -22,9 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -339,11 +337,10 @@ private fun SourceRow(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onChoose).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SongThumb(item)
+        CoverThumb(item.cover, 52.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(item.artist, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TitleAndArtist(item)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (src.isVideo) "Video" else "Brano",
@@ -364,12 +361,6 @@ private fun SourceRow(
                 if (inUse) Text(" · In uso", style = MaterialTheme.typography.labelSmall, color = cs.primary)
             }
         }
-        IconButton(onClick = onPreview) {
-            when {
-                previewLoading -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                previewing -> Icon(Icons.Filled.Stop, contentDescription = "Ferma l'anteprima", tint = cs.primary)
-                else -> Icon(Icons.Filled.PlayArrow, contentDescription = "Ascolta l'anteprima")
-            }
-        }
+        PreviewButton(previewing, previewLoading, onPreview)
     }
 }

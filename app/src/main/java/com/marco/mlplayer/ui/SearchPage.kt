@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -64,7 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -73,7 +71,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.marco.mlplayer.connect.Connect
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.mmss
@@ -450,10 +447,7 @@ private fun TopSong(env: AppEnv, songs: List<Yt.Item>) {
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.MusicNote, null, tint = cs.onPrimaryContainer)
-            AsyncImage(top.cover, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        }
+        CoverThumb(top.cover, 72.dp, shape = RoundedCornerShape(14.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -474,15 +468,12 @@ private fun TopSong(env: AppEnv, songs: List<Yt.Item>) {
 @Composable
 internal fun EntryRow(e: Yt.Entry, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val shape = if (e.kind == Yt.Kind.Artists) CircleShape else RoundedCornerShape(10.dp)
+    val artist = e.kind == Yt.Kind.Artists
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(56.dp).clip(shape).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
-            Icon(if (e.kind == Yt.Kind.Artists) Icons.Filled.Person else Icons.Filled.QueueMusic, null, tint = cs.onPrimaryContainer)
-            if (e.thumb.isNotBlank()) AsyncImage(e.thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        }
+        CoverThumb(e.thumb, 56.dp, if (artist) Icons.Filled.Person else Icons.Filled.QueueMusic, if (artist) CircleShape else RoundedCornerShape(10.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(e.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -505,14 +496,10 @@ fun YtRow(env: AppEnv, item: Yt.Item, onRemove: (() -> Unit)? = null, onClick: (
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SongThumb(item)
+        CoverThumb(item.cover, 52.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                item.artist, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            TitleAndArtist(item)
         }
         if (fav) Icon(Icons.Filled.Favorite, null, tint = cs.primary, modifier = Modifier.size(18.dp))
         val pct = YtDownloads.progress[item.videoId]
@@ -560,18 +547,5 @@ fun YtRow(env: AppEnv, item: Yt.Item, onRemove: (() -> Unit)? = null, onClick: (
                 )
             }
         }
-    }
-}
-
-/** Miniatura quadrata di un brano nelle righe dei risultati. */
-@Composable
-internal fun SongThumb(item: Yt.Item) {
-    val cs = MaterialTheme.colorScheme
-    Box(
-        Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(cs.primaryContainer),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(Icons.Filled.MusicNote, null, tint = cs.onPrimaryContainer)
-        AsyncImage(item.cover, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
 }

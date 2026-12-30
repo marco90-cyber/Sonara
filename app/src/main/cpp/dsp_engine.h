@@ -93,7 +93,6 @@ public:
 
     /** Guadagni realmente applicati alle bande del grafico ("curva fedele"). */
     const double* graphicApplied() const { return geqApplied_; }
-    int graphicBands() const { return p_.geqN; }
 
     void reset() {
         for (auto& s : state_) s.reset();

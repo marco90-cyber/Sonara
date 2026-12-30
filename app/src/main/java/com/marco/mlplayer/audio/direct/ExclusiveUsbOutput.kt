@@ -65,8 +65,6 @@ class ExclusiveUsbOutput(
     @Volatile private var startMediaTimeUs = 0L
     @Volatile private var startMediaTimeNeedsInit = true
     @Volatile private var mediaTimeBaseFrames = 0L
-    @Volatile private var lastWriteElapsedMs = 0L
-    @Volatile private var writingInProgress = false
     @Volatile private var paused = false
     private var pendingVolume = 1f
     private var featureVolume: UacFeatureVolume? = null
@@ -77,14 +75,12 @@ class ExclusiveUsbOutput(
     @Volatile var lastFailureReason: String? = null
         private set
     @Volatile private var lastAppliedCombined = Float.NaN
-    private var volumeProbed = false
     @Volatile private var lastNonMaxListeningGain = Float.NaN
     @Volatile private var ignoreStreamMusicMax = false
     /** Fork setting: never let the DAC's Feature Unit own the listening level. */
     @Volatile private var forceSoftwareVolume = false
 
     private val sessionBlockedDevices = ConcurrentHashMap<String, String>()
-    @Volatile private var currentDeviceKey: String? = null
 
     private val audioManager: AudioManager? =
         appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -183,9 +179,6 @@ class ExclusiveUsbOutput(
      */
     fun setPaused(value: Boolean) {
         paused = value
-        if (value) {
-            lastWriteElapsedMs = 0L
-        }
         synchronized(pcmLock) {
             pcmLock.notifyAll()
         }
@@ -340,7 +333,6 @@ class ExclusiveUsbOutput(
             pcmQueue.clear()
             queuedBytes = 0
             flushRequested = true
-            lastWriteElapsedMs = 0L
             mediaTimeBaseFrames = stream?.framesWritten ?: 0L
             startMediaTimeNeedsInit = true
             // Seek only flushes the sink. ExoPlayer does not call play()
@@ -413,7 +405,6 @@ class ExclusiveUsbOutput(
         blockReasonFor(usbDevice.vendorId, usbDevice.productId)?.let { reason ->
             return failLocked("disabled for this DAC after a failed test ($reason) — turn USB Exclusive off and on to retry")
         }
-        currentDeviceKey = "${usbDevice.vendorId}:${usbDevice.productId}"
 
         val bits = if (sourceBits > 0) sourceBits else (if (floatSource) 24 else 16)
         val reuse = stream
@@ -532,21 +523,13 @@ class ExclusiveUsbOutput(
                     it.alternateSetting == alt &&
                     it.endpointCount > 0
             }
-        val selectedOut = selected?.let { iface ->
+        fun isoEndpoint(direction: Int) = selected?.let { iface ->
             (0 until iface.endpointCount).map { iface.getEndpoint(it) }
-                .firstOrNull {
-                    it.type == UsbConstants.USB_ENDPOINT_XFER_ISOC &&
-                        it.direction == UsbConstants.USB_DIR_OUT
-                }
+                .firstOrNull { it.type == UsbConstants.USB_ENDPOINT_XFER_ISOC && it.direction == direction }
         }
+        val selectedOut = isoEndpoint(UsbConstants.USB_DIR_OUT)
         if (selectedOut == null) return failLocked("alt $alt has no isochronous OUT endpoint")
-        val selectedFeedback = selected?.let { iface ->
-            (0 until iface.endpointCount).map { iface.getEndpoint(it) }
-                .firstOrNull {
-                    it.type == UsbConstants.USB_ENDPOINT_XFER_ISOC &&
-                        it.direction == UsbConstants.USB_DIR_IN
-                }
-        }
+        val selectedFeedback = isoEndpoint(UsbConstants.USB_DIR_IN)
         val maxPacket = isoPacketBytes(selectedOut.maxPacketSize)
         val dataInterval = selectedOut.interval.coerceAtLeast(1)
         val feedbackPacketSize = selectedFeedback?.maxPacketSize?.let { isoPacketBytes(it) }
@@ -807,15 +790,8 @@ class ExclusiveUsbOutput(
                 continue
             }
             if (!target.isAlive) break
-            writingInProgress = true
-            lastWriteElapsedMs = SystemClock.elapsedRealtime()
-            try {
-                if (next.floats != null) target.write(next.floats)
-                else if (next.raw != null) target.writeRaw(next.raw, next.encoding)
-            } finally {
-                writingInProgress = false
-                lastWriteElapsedMs = SystemClock.elapsedRealtime()
-            }
+            if (next.floats != null) target.write(next.floats)
+            else if (next.raw != null) target.writeRaw(next.raw, next.encoding)
         }
     }
 
@@ -848,7 +824,6 @@ class ExclusiveUsbOutput(
         }
         synchronized(stateLock) {
             featureVolume = null
-            volumeProbed = false
             ignoreStreamMusicMax = false
             hardwareVolume = false
             clockMatched = false

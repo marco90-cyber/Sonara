@@ -212,27 +212,8 @@ class UacFeatureVolume(
         return intArrayOf()
     }
 
-    private fun readVolume(unitId: Int, channel: Int): Int? {
-        val data = ByteArray(2)
-        val wIndex = (unitId shl 8) or controlInterfaceId
-        val wValue = VOLUME_WVALUE or (channel and 0xFF)
-        for (request in intArrayOf(0x01, 0x81)) {
-            val ret = connection.controlTransfer(
-                0xA1,
-                request,
-                wValue,
-                wIndex,
-                data,
-                data.size,
-                TIMEOUT_MS,
-            )
-            if (ret >= 2) {
-                val raw = (data[0].toInt() and 0xFF) or ((data[1].toInt() and 0xFF) shl 8)
-                return raw.toShort().toInt()
-            }
-        }
-        return null
-    }
+    private fun readVolume(unitId: Int, channel: Int): Int? =
+        readControlShort(unitId, channel, 0x01) ?: readControlShort(unitId, channel, 0x81)
 
     private fun writeVolume(unitId: Int, channel: Int, coded: Int): Boolean {
         val data = ByteArray(2)

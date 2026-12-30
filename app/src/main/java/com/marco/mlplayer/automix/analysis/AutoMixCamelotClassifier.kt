@@ -11,17 +11,7 @@ enum class HarmonicCompatibilityTier {
     DISSONANT,         // Tier 3: >2 steps. Scaled duration + bass cut to avoid clashing.
 }
 
-data class HarmonicMatchEvaluation(
-    val tier: HarmonicCompatibilityTier,
-    val score: Float,                    // 0.0f..1.0f
-    val keyPairLabel: String,            // e.g. "8A → 9A"
-    val suggestedPitchShiftSemitones: Int = 0,
-    val allowedDurationMultiplier: Float = 1.0f,
-)
-
 object AutoMixCamelotClassifier {
-    const val UNKNOWN_HARMONIC_DISTANCE_FACTOR = 0.65f
-
     // Mapping from (PitchClass: 0..11, isMinor) to Camelot code (1A..12A, 1B..12B)
     // Pitch class: 0=C, 1=C#/Db, 2=D, 3=D#/Eb, 4=E, 5=F, 6=F#/Gb, 7=G, 8=G#/Ab, 9=A, 10=A#/Bb, 11=B
     private val PITCH_CLASS_TO_CAMELOT_MAJOR = mapOf(
@@ -54,95 +44,24 @@ object AutoMixCamelotClassifier {
         1 to "12A", // C# Minor
     )
 
-    /**
-     * Scores harmonic compatibility between outgoing key and incoming key.
-     */
-    fun evaluateCompatibility(
-        keyOut: CamelotKey,
-        keyIn: CamelotKey,
-        tempoDeltaPercent: Float = 0.0f,
-    ): HarmonicMatchEvaluation {
-        if (!keyOut.isValid || !keyIn.isValid) {
-            val label = "${if (keyOut.isValid) keyOut.toString() else "?"} → ${if (keyIn.isValid) keyIn.toString() else "?"}"
-            return HarmonicMatchEvaluation(
-                tier = HarmonicCompatibilityTier.DISSONANT,
-                score = UNKNOWN_HARMONIC_DISTANCE_FACTOR,
-                keyPairLabel = label,
-                suggestedPitchShiftSemitones = 0,
-                allowedDurationMultiplier = 0.75f,
-            )
-        }
-
-        val pairLabel = "$keyOut → $keyIn"
-
-        // 1. Identical key
-        if (keyOut == keyIn) {
-            return HarmonicMatchEvaluation(
-                tier = HarmonicCompatibilityTier.PERFECT_LOCK,
-                score = 1.0f,
-                keyPairLabel = pairLabel,
-                suggestedPitchShiftSemitones = 0,
-                allowedDurationMultiplier = 1.25f, // Long extended blend allowed
-            )
-        }
-
-        // 2. Relative Major/Minor (Same number, different letter: 8A <-> 8B)
-        if (keyOut.number == keyIn.number && keyOut.letter != keyIn.letter) {
-            return HarmonicMatchEvaluation(
-                tier = HarmonicCompatibilityTier.PERFECT_LOCK,
-                score = 0.95f,
-                keyPairLabel = pairLabel,
-                suggestedPitchShiftSemitones = 0,
-                allowedDurationMultiplier = 1.15f,
-            )
-        }
-
+    /** How well the outgoing key blends into the incoming one; an unknown key counts as dissonant. */
+    fun compatibility(keyOut: CamelotKey, keyIn: CamelotKey): HarmonicCompatibilityTier {
+        if (!keyOut.isValid || !keyIn.isValid) return HarmonicCompatibilityTier.DISSONANT
+        val sameMode = keyOut.letter == keyIn.letter
         // Circular distance on the 12-hour Camelot wheel
         val numDiff = abs(keyOut.number - keyIn.number)
-        val circularDist = minOf(numDiff, 12 - numDiff)
-
-        // 3. Adjacent step (+-1 step on the wheel, same mode: 8A -> 9A or 8A -> 7A)
-        if (circularDist == 1 && keyOut.letter == keyIn.letter) {
-            return HarmonicMatchEvaluation(
-                tier = HarmonicCompatibilityTier.PERFECT_LOCK,
-                score = 0.90f,
-                keyPairLabel = pairLabel,
-                suggestedPitchShiftSemitones = 0,
-                allowedDurationMultiplier = 1.0f,
-            )
+        val distance = minOf(numDiff, 12 - numDiff)
+        return when {
+            // identical key, or relative major/minor (8A <-> 8B)
+            distance == 0 -> HarmonicCompatibilityTier.PERFECT_LOCK
+            // adjacent step, same mode (8A -> 9A or 7A)
+            distance == 1 && sameMode -> HarmonicCompatibilityTier.PERFECT_LOCK
+            // energy lift (8A -> 10A)
+            distance == 2 && sameMode -> HarmonicCompatibilityTier.ENERGY_OR_MODAL
+            // parallel mode (C minor 5A -> C major 8B)
+            distance == 3 && !sameMode -> HarmonicCompatibilityTier.ENERGY_OR_MODAL
+            else -> HarmonicCompatibilityTier.DISSONANT
         }
-
-        // 4. Energy Lift (+2 steps on wheel: 8A -> 10A) or Parallel Mode shift
-        if (circularDist == 2 && keyOut.letter == keyIn.letter) {
-            val shift = if (abs(tempoDeltaPercent) <= 4.0f) 1 else 0
-            return HarmonicMatchEvaluation(
-                tier = HarmonicCompatibilityTier.ENERGY_OR_MODAL,
-                score = 0.80f,
-                keyPairLabel = pairLabel,
-                suggestedPitchShiftSemitones = shift,
-                allowedDurationMultiplier = 0.90f,
-            )
-        }
-
-        // 5. Parallel mode (e.g. C Minor (5A) to C Major (8B), circular distance is 3 between modes)
-        if (keyOut.letter != keyIn.letter && circularDist == 3) {
-            return HarmonicMatchEvaluation(
-                tier = HarmonicCompatibilityTier.ENERGY_OR_MODAL,
-                score = 0.75f,
-                keyPairLabel = pairLabel,
-                suggestedPitchShiftSemitones = 0,
-                allowedDurationMultiplier = 0.85f,
-            )
-        }
-
-        // 6. Dissonant (>2 steps apart)
-        return HarmonicMatchEvaluation(
-            tier = HarmonicCompatibilityTier.DISSONANT,
-            score = 0.40f,
-            keyPairLabel = pairLabel,
-            suggestedPitchShiftSemitones = 0,
-            allowedDurationMultiplier = 0.60f, // Faster blend with bass cut
-        )
     }
 
     /** Camelot code for a tonic pitch class (0 = C) and mode, or null for an invalid class. */

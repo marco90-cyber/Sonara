@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -41,10 +40,8 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -78,7 +75,6 @@ internal fun LibraryHome(env: AppEnv) {
     val st = env.app.ytStore
     var sortMenu by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
 
     val downloads = YtDownloads.entries.map { it.item.videoId }.distinct().size
     val totalTracks = st.favorites.size + st.myPlaylists.sumOf { it.items.size }
@@ -111,7 +107,7 @@ internal fun LibraryHome(env: AppEnv) {
                     Text("Libreria", style = MaterialTheme.typography.headlineLarge)
                     Text("${st.myPlaylists.size} playlist • $totalTracks brani", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
                 }
-                IconButton(onClick = { env.feedback.tapScreen(); name = ""; creating = true }) { Icon(Icons.Filled.Add, "Nuova playlist") }
+                IconButton(onClick = { env.feedback.tapScreen(); creating = true }) { Icon(Icons.Filled.Add, "Nuova playlist") }
                 Box {
                     FilledTonalButton(onClick = { env.feedback.tapScreen(); sortMenu = true }) {
                         Icon(Icons.AutoMirrored.Filled.Sort, null); Spacer(Modifier.width(6.dp)); Text("Ordina")
@@ -209,18 +205,11 @@ internal fun LibraryHome(env: AppEnv) {
         }
     }
 
-    if (creating) AlertDialog(
-        onDismissRequest = { creating = false },
-        title = { Text("Nuova playlist") },
-        text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Nome") }) },
-        confirmButton = {
-            TextButton(onClick = {
-                val p = st.createPlaylist(name)
-                LibUi.myOpen = p.id; LibUi.page = 5; creating = false
-            }) { Text("Crea") }
-        },
-        dismissButton = { TextButton(onClick = { creating = false }) { Text("Annulla") } },
-    )
+    if (creating) NameDialog("Nuova playlist", "", "Crea", onDismiss = { creating = false }) { name ->
+        LibUi.myOpen = st.createPlaylist(name).id
+        LibUi.page = 5
+        creating = false
+    }
 }
 
 @Composable

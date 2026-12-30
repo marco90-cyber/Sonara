@@ -32,7 +32,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -295,26 +294,11 @@ fun AutoEqScreen(env: AppEnv) {
         HeadphoneDialog(all, s.autoEqName, onPick = { apply(it) }, onDelete = { delete = it }, onDismiss = { chooser = false })
     }
     if (saveDialog) {
-        var name by remember { mutableStateOf(s.autoEqName.take(40)) }
-        AlertDialog(
-            onDismissRequest = { saveDialog = false },
-            containerColor = Ml.dialog, titleContentColor = Ml.text, textContentColor = Ml.text,
-            title = { Text("Salva come cuffia") },
-            text = {
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it.take(40) }, singleLine = true, label = { Text("Nome") },
-                    colors = fieldColorsAeq(),
-                )
-            },
-            confirmButton = {
-                TextButton(enabled = name.isNotBlank(), onClick = {
-                    AutoEqDb.saveCustom(app, name, s.copy(peq = s.aeqBands, peqPreamp = s.aeqPre))
-                    saveDialog = false
-                    reload++
-                }) { Text("Salva") }
-            },
-            dismissButton = { TextButton(onClick = { saveDialog = false }) { Text("Annulla") } },
-        )
+        MlNameDialog("Salva come cuffia", s.autoEqName, onDismiss = { saveDialog = false }, onSave = { name ->
+            AutoEqDb.saveCustom(app, name, s.copy(peq = s.aeqBands, peqPreamp = s.aeqPre))
+            saveDialog = false
+            reload++
+        })
     }
     delete?.let { e ->
         AlertDialog(
@@ -336,12 +320,6 @@ private fun Panel(content: @Composable ColumnScope.() -> Unit) {
     )
 }
 
-@Composable
-private fun fieldColorsAeq() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Ml.text, unfocusedTextColor = Ml.text, focusedBorderColor = Ml.primary,
-    unfocusedBorderColor = Ml.outlineVariant, focusedLabelColor = Ml.primary, unfocusedLabelColor = Ml.textDim, cursorColor = Ml.primary,
-)
-
 /** Scelta della cuffia: ricerca e elenco; tenendo premuta una cuffia salvata da te la si elimina. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -358,7 +336,7 @@ private fun HeadphoneDialog(
             Column {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it.take(60) }, singleLine = true,
-                    label = { Text("Cerca (es. Sennheiser HD 650)") }, colors = fieldColorsAeq(),
+                    label = { Text("Cerca (es. Sennheiser HD 650)") }, colors = mlFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (list == null) {

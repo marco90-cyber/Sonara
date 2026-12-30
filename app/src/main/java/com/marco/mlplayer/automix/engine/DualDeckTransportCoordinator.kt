@@ -20,7 +20,6 @@ import com.marco.mlplayer.automix.api.DeckBlendTelemetry
 import com.marco.mlplayer.automix.api.MixDeckView
 import com.marco.mlplayer.automix.api.MixShape
 import com.marco.mlplayer.automix.api.MixView
-import com.marco.mlplayer.automix.api.TrackChromeSummary
 import com.marco.mlplayer.automix.api.TransitionStyle
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.yt.YtOverrides
@@ -241,7 +240,7 @@ class DualDeckTransportCoordinator(
             planContext = PlanContext(current, next, tick.durationMs, outSignature, inSignature)
             cuedStandbyFor = null
         }
-        publishPlan(next)
+        publishPlan()
 
         val plan = decision as? MixPlan ?: return
         val standby = tick.standby ?: return
@@ -358,12 +357,6 @@ class DualDeckTransportCoordinator(
             it.copy(
                 phase = BlendPhase.BLENDING,
                 blendProgress = 0f,
-                activeTransitionStyle = plan.style,
-                spliceStartPositionMs = plan.cueOutMs,
-                spliceDurationMs = plan.overlapMs,
-                syncedBpm = plan.bpm,
-                harmonicKeyPair = plan.keyPair,
-                isVocalProtected = plan.vocalSafe,
                 view = mixView(plan),
             )
         }
@@ -545,27 +538,11 @@ class DualDeckTransportCoordinator(
         analyzer.request(key, track, input, window)
     }
 
-    private fun publishPlan(next: PlayableTrack) {
-        val preview = TrackChromeSummary(
-            title = next.title,
-            artist = next.artist,
-            artworkUrl = next.artworkUrl,
-            durationMs = next.durationMs ?: 0L,
-        )
+    private fun publishPlan() {
         _telemetry.value = when (val current = decision) {
-            null -> DeckBlendTelemetry(phase = BlendPhase.PRE_ANALYZING, incomingTrackPreview = preview)
+            null -> DeckBlendTelemetry(phase = BlendPhase.PRE_ANALYZING)
             is MixBypass -> DeckBlendTelemetry.IDLE
-            is MixPlan -> DeckBlendTelemetry(
-                phase = BlendPhase.ARMED,
-                activeTransitionStyle = current.style,
-                syncedBpm = current.bpm,
-                harmonicKeyPair = current.keyPair,
-                spliceStartPositionMs = current.cueOutMs,
-                spliceDurationMs = current.overlapMs,
-                incomingTrackPreview = preview,
-                isVocalProtected = current.vocalSafe,
-                view = mixView(current),
-            )
+            is MixPlan -> DeckBlendTelemetry(phase = BlendPhase.ARMED, view = mixView(current))
         }
     }
 

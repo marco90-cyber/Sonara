@@ -8,16 +8,14 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 
-/** Stato reale del DSP, per la schermata "Uscita audio" (solo valori effettivamente in uso). */
+/** Stato reale del DSP, per l'equalizzatore e il lettore (solo valori effettivamente in uso). */
 data class DspInfo(
     val active: Boolean = false,
     val sampleRate: Int = 0,
     val channels: Int = 0,
-    val inEncoding: String = "",
     val outEncoding: String = "",
     val bypass: Boolean = true,
     val limiter: Boolean = false,
-    val latencyMs: Float = 0f,
     val stages: Int = 0,
     /** Guadagno all'ingresso del DSP: preamp - headroom (dB). */
     val inputGainDb: Float = 0f,
@@ -107,7 +105,7 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
         outRate = if (targetRate > 0 && targetRate != sampleRate) targetRate else sampleRate
         dsp.setResample(if (outRate != sampleRate) outRate else 0)
         if (metering) analyzer.sampleRate = outRate
-        info = DspInfo(sampleRate = sampleRate, channels = channels, inEncoding = encName(inEnc), outEncoding = encName(outEnc))
+        info = DspInfo(sampleRate = sampleRate, channels = channels, outEncoding = encName(outEnc))
         firstBuffer = true
         AppLog.i("Audio", "DSP configurato: ${encName(inEnc)}, $sampleRate Hz, $channels can. -> ${encName(outEnc)}")
         appliedVersion = -1
@@ -145,9 +143,8 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
         val m = dsp.meters(false)  // [limiter, headroom, ingresso, stadi]
         info = DspInfo(
             active = s.master && !forceBypass, sampleRate = sampleRate, channels = channels,
-            inEncoding = encName(inEnc), outEncoding = encName(outEnc),
+            outEncoding = encName(outEnc),
             bypass = bypass, limiter = s.master && s.limiter,
-            latencyMs = if (sampleRate > 0) dsp.latencyFrames() * 1000f / sampleRate else 0f,
             stages = if (s.master) m[3].toInt() else 0,
             inputGainDb = m[2].toFloat(), headroomDb = m[1].toFloat(),
             modules = if (s.master) activeModules(s) else emptyList(),

@@ -20,8 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -174,12 +172,12 @@ internal fun ParametricContent(
             onDismiss = { edit = -1 })
     }
     if (saveDialog) {
-        NameDialog("Salva come cuffia", s.autoEqName, onDismiss = { saveDialog = false }) { name ->
+        MlNameDialog("Salva come cuffia", s.autoEqName, onDismiss = { saveDialog = false }, label = "Nome della cuffia", onSave = { name ->
             AutoEqDb.saveCustom(ctx, name, st.dsp)
             st.updateDsp { it.copy(autoEqName = name.trim().take(40)) }
             saveDialog = false
             onMessage("\"${name.trim()}\" salvata: la trovi in cima all'elenco AutoEQ.")
-        }
+        })
     }
 }
 
@@ -226,27 +224,3 @@ private fun PeqDialog(env: AppEnv, b: PeqBand, onChange: (PeqBand) -> Unit, onDe
         dismissButton = { TextButton(onClick = onDelete) { Text("Elimina") } },
     )
 }
-
-@Composable
-private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var name by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Ml.dialog, titleContentColor = Ml.text, textContentColor = Ml.text,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = name, onValueChange = { name = it.take(40) }, singleLine = true, label = { Text("Nome della cuffia") },
-                colors = fieldColors(),
-            )
-        },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name) }) { Text("Salva") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
-    )
-}
-
-@Composable
-private fun fieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Ml.text, unfocusedTextColor = Ml.text, focusedBorderColor = Ml.primary,
-    unfocusedBorderColor = Ml.outlineVariant, focusedLabelColor = Ml.primary, unfocusedLabelColor = Ml.textDim, cursorColor = Ml.primary,
-)

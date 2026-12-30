@@ -189,11 +189,6 @@ class Settings(context: Context) {
     var bitPerfect by bool("bit_perfect", false)
     var volume by float("volume", 1f)
 
-    // Analizzatore
-    var meterRef by int("meter_ref", -12)
-
-    /** Controlla se c'è una versione nuova ogni volta che si apre l'app. */
-
     // Info extra nel lettore, sotto il chip della qualità (tutte spente di default)
     var infoQuality by bool("info_quality", false)
     var infoBitrate by bool("info_bitrate", false)

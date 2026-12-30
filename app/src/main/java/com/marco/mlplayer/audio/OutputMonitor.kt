@@ -32,10 +32,6 @@ class OutputMonitor(context: Context) {
     var name by mutableStateOf("")
         private set
 
-    /** true se il dispositivo è quello realmente instradato (Android 13+), false se stimato. */
-    var exact by mutableStateOf(false)
-        private set
-
     private var device: AudioDeviceInfo? = null
     private var lastSig = ""
 
@@ -43,16 +39,7 @@ class OutputMonitor(context: Context) {
     @Volatile
     var safeMode = false
 
-    /** Ultima scelta di uscita (testo per la schermata Uscita audio). */
-    var lastPlan by mutableStateOf("In attesa di un brano")
-
-    class Plan(val rate: Int, val bits: Int) {
-        fun describe(fromRate: Int): String {
-            val r = "${rate / 1000.0} kHz".replace(".0 ", " ")
-            val src = if (fromRate != rate) " (ricampionato da ${fromRate / 1000.0} kHz)".replace(".0 ", " ") else ""
-            return "$r · ${if (bits == 16) "16 bit" else "32 bit float"}$src"
-        }
-    }
+    class Plan(val rate: Int, val bits: Int)
 
     /**
      * Sceglie frequenza e profondità adatte al dispositivo attivo, in base a quanto dichiara Android.
@@ -112,7 +99,6 @@ class OutputMonitor(context: Context) {
 
     fun refresh() {
         var dev: AudioDeviceInfo? = null
-        var ex = false
         if (Build.VERSION.SDK_INT >= 33) {
             try {
                 val attrs = AudioAttributes.Builder()
@@ -120,7 +106,6 @@ class OutputMonitor(context: Context) {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
                 dev = am.getAudioDevicesForAttributes(attrs).firstOrNull()
-                ex = dev != null
             } catch (_: Throwable) {
             }
         }
@@ -146,7 +131,6 @@ class OutputMonitor(context: Context) {
         kind = newKind
         if (changed) onKindChanged?.invoke(newKind)
         name = dev?.productName?.toString().orEmpty()
-        exact = ex
         onRefreshed?.invoke()
     }
 

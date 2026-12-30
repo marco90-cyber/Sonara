@@ -13,7 +13,6 @@ value class CamelotKey(val code: String) {
     val letter: Char
         get() = code.lastOrNull { it.isLetter() }?.uppercaseChar() ?: '?'
 
-    val isMinor: Boolean get() = letter == 'A'
     val isValid: Boolean get() = number in 1..12 && (letter == 'A' || letter == 'B')
 
     override fun toString(): String = if (isValid) "${number}$letter" else "UNKNOWN"

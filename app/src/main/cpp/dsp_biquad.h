@@ -197,11 +197,6 @@ inline Coef lowPass1(double fs, double f) {
     return Coef{k / (1 + k), k / (1 + k), 0, (k - 1) / (k + 1), 0};
 }
 
-inline Coef highPass1(double fs, double f) {
-    const double k = std::tan(kPi * clampF(fs, f) / fs);
-    return Coef{1 / (1 + k), -1 / (1 + k), 0, (k - 1) / (k + 1), 0};
-}
-
 }  // namespace design
 
 /** Stato di un biquad (forma diretta II trasposta, doppia precisione). */

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -115,7 +116,6 @@ fun LyricsPage(env: AppEnv) {
     val e = env.engine
     val t = e.currentTrack
     val store = env.lyrics
-    val s = env.settings
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
 
@@ -133,14 +133,10 @@ fun LyricsPage(env: AppEnv) {
         onDispose { view.keepScreenOn = false }
     }
 
-    LaunchedEffect(t?.id) { if (t != null) store.load(t) }
-    LaunchedEffect(store.lyrics, s.lyricsTranslate) { if (s.lyricsTranslate) store.loadTranslation() }
-    LaunchedEffect(store.lyrics, s.lyricsRomanize) { if (s.lyricsRomanize) store.loadRomanization() }
+    LoadLyrics(env, t)
 
     val tint = rememberCoverTint(env, t)
-    val onDark = cs.copy(
-        primary = Color.White, onPrimary = Color(0xFF1B1B1B),
-        onSurface = Color.White, onSurfaceVariant = Color.White.copy(alpha = 0.72f),
+    val onDark = whiteOnDark(cs).copy(
         secondaryContainer = Color.White.copy(alpha = 0.18f), onSecondaryContainer = Color.White,
         surfaceContainer = Color.Black.copy(alpha = 0.22f),
     )
@@ -222,11 +218,7 @@ fun LyricsPage(env: AppEnv) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 t == null -> Center("Nessun brano in riproduzione")
-                store.loading -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(12.dp))
-                    Text("Cerco il testo…", color = cs.onSurfaceVariant)
-                }
+                store.loading -> Searching(Modifier.align(Alignment.Center))
                 l == null || l.isEmpty -> Column(
                     Modifier.align(Alignment.Center).padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -290,26 +282,14 @@ fun LyricsOnCover(env: AppEnv, onExpand: () -> Unit, onClose: () -> Unit, modifi
     val e = env.engine
     val t = e.currentTrack
     val store = env.lyrics
-    val s = env.settings
-    val base = MaterialTheme.colorScheme
-    LaunchedEffect(t?.id) { if (t != null) store.load(t) }
-    LaunchedEffect(store.lyrics, s.lyricsTranslate) { if (s.lyricsTranslate) store.loadTranslation() }
-    LaunchedEffect(store.lyrics, s.lyricsRomanize) { if (s.lyricsRomanize) store.loadRomanization() }
-    val onDark = base.copy(
-        primary = Color.White, onPrimary = Color(0xFF1B1B1B),
-        onSurface = Color.White, onSurfaceVariant = Color.White.copy(alpha = 0.72f),
-    )
-    MaterialTheme(colorScheme = onDark, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+    LoadLyrics(env, t)
+    MaterialTheme(colorScheme = whiteOnDark(MaterialTheme.colorScheme), typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
         val cs = MaterialTheme.colorScheme
         val l = store.lyrics
         Box(modifier.background(Color.Black.copy(alpha = 0.68f))) {
             when {
                 t == null -> Center("Nessun brano in riproduzione")
-                store.loading -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(12.dp))
-                    Text("Cerco il testo…", color = cs.onSurfaceVariant)
-                }
+                store.loading -> Searching(Modifier.align(Alignment.Center))
                 l == null || l.isEmpty -> Column(
                     Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -331,6 +311,31 @@ fun LyricsOnCover(env: AppEnv, onExpand: () -> Unit, onClose: () -> Unit, modifi
                 }
             }
         }
+    }
+}
+
+/** Colori del testo sopra la copertina o lo sfondo scuro: tutto bianco. */
+private fun whiteOnDark(base: ColorScheme) = base.copy(
+    primary = Color.White, onPrimary = Color(0xFF1B1B1B),
+    onSurface = Color.White, onSurfaceVariant = Color.White.copy(alpha = 0.72f),
+)
+
+/** Carica il testo del brano e, se attive, traduzione e pronuncia. */
+@Composable
+private fun LoadLyrics(env: AppEnv, t: Track?) {
+    val store = env.lyrics
+    val s = env.settings
+    LaunchedEffect(t?.id) { if (t != null) store.load(t) }
+    LaunchedEffect(store.lyrics, s.lyricsTranslate) { if (s.lyricsTranslate) store.loadTranslation() }
+    LaunchedEffect(store.lyrics, s.lyricsRomanize) { if (s.lyricsRomanize) store.loadRomanization() }
+}
+
+@Composable
+private fun Searching(modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        CircularProgressIndicator()
+        Spacer(Modifier.height(12.dp))
+        Text("Cerco il testo…", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -161,7 +161,7 @@ object TransitionPlanner {
         val ratio = tempoRatio(outGrid, inGrid, if (dj) DJ_MAX_TEMPO_STRETCH else MAX_TEMPO_STRETCH) ?: return null
         val keys = keyPair(outro, intro)
         val clash = !dj && keys?.let {
-            AutoMixCamelotClassifier.evaluateCompatibility(it.first, it.second).tier == HarmonicCompatibilityTier.DISSONANT
+            AutoMixCamelotClassifier.compatibility(it.first, it.second) == HarmonicCompatibilityTier.DISSONANT
         } == true
         val barMs = outGrid.barMs
         val preferred = if (dj) 64 else when (input.settings.durationMode) {

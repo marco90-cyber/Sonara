@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -65,15 +64,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.marco.mlplayer.util.dayMonth
 import com.marco.mlplayer.yt.FavGenres
 import com.marco.mlplayer.yt.Yt
 import com.marco.mlplayer.yt.YtGenerator
 import com.marco.mlplayer.yt.YtGenerator.Mode
 import com.marco.mlplayer.yt.YtGenerator.Period
 import com.marco.mlplayer.yt.YtTaste
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -118,7 +115,6 @@ fun GeneratorPage(env: AppEnv, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<Pair<Mode, List<Yt.Item>>?>(null) }
     var saving by remember { mutableStateOf(false) }
-    var saveName by remember { mutableStateOf("") }
 
     BackHandler(enabled = result != null) { result = null }
     BackHandler(enabled = result == null) { onBack() }
@@ -127,23 +123,12 @@ fun GeneratorPage(env: AppEnv, onBack: () -> Unit) {
 
     val res = result
     if (res != null) {
-        ResultView(env, res.first, res.second, onBack = { result = null }) {
-            saveName = "${info(res.first).label} · ${SimpleDateFormat("d MMM", Locale.getDefault()).format(Date())}"
-            saving = true
+        ResultView(env, res.first, res.second, onBack = { result = null }) { saving = true }
+        if (saving) NameDialog("Salva come playlist", "${info(res.first).label} · ${dayMonth()}", "Salva", onDismiss = { saving = false }) { name ->
+            val p = st.createPlaylist(name.ifBlank { info(res.first).label }, res.second)
+            env.message = "Playlist «${p.name}» creata: ${res.second.size} brani"
+            saving = false
         }
-        if (saving) AlertDialog(
-            onDismissRequest = { saving = false },
-            title = { Text("Salva come playlist") },
-            text = { OutlinedTextField(value = saveName, onValueChange = { saveName = it }, singleLine = true, label = { Text("Nome") }) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val p = st.createPlaylist(saveName.ifBlank { info(res.first).label }, res.second)
-                    env.message = "Playlist «${p.name}» creata: ${res.second.size} brani"
-                    saving = false
-                }) { Text("Salva") }
-            },
-            dismissButton = { TextButton(onClick = { saving = false }) { Text("Annulla") } },
-        )
         return
     }
 

@@ -11,8 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -106,7 +104,7 @@ private fun DeviceProfilesDialog(env: AppEnv, onDismiss: () -> Unit) {
         confirmButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } },
     )
     when (val a = ask) {
-        Ask.New -> NameDialog("Nuovo profilo", "", onDismiss = { ask = null }) { name ->
+        Ask.New -> MlNameDialog("Nuovo profilo", "", onDismiss = { ask = null }) { name ->
             Text("Parte da:", color = Ml.textDim, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 // si apre subito in modifica
@@ -114,7 +112,7 @@ private fun DeviceProfilesDialog(env: AppEnv, onDismiss: () -> Unit) {
                 Pill("Piatto", selected = false, accent = true) { ask = null; edit(EqTarget(true, profiles.create(name, DspSettings(master = true)))) }
             }
         }
-        is Ask.Rename -> NameDialog("Rinomina", a.title, onDismiss = { ask = null }, onSave = { a.apply(it); ask = null })
+        is Ask.Rename -> MlNameDialog("Rinomina", a.title, onDismiss = { ask = null }, onSave = { a.apply(it); ask = null }, allowBlank = true)
         is Ask.Delete -> AlertDialog(
             onDismissRequest = { ask = null },
             containerColor = Ml.dialog, titleContentColor = Ml.text, textContentColor = Ml.textDim,
@@ -192,32 +190,4 @@ private fun DeviceItem(env: AppEnv, d: DeviceEq, onEdit: () -> Unit, ask: (Ask) 
             }
         }
     }
-}
-
-/** Finestra con il campo del nome: con [onSave] ha il tasto Salva, altrimenti le scelte sono in [extra]. */
-@Composable
-private fun NameDialog(
-    title: String, initial: String, onDismiss: () -> Unit, onSave: ((String) -> Unit)? = null,
-    extra: @Composable (String) -> Unit = {},
-) {
-    var name by remember { mutableStateOf(initial.take(40)) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Ml.dialog, titleContentColor = Ml.text, textContentColor = Ml.text,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it.take(40) }, singleLine = true, label = { Text("Nome") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Ml.text, unfocusedTextColor = Ml.text, focusedBorderColor = Ml.primary,
-                        unfocusedBorderColor = Ml.outlineVariant, focusedLabelColor = Ml.primary, unfocusedLabelColor = Ml.textDim, cursorColor = Ml.primary,
-                    ),
-                )
-                extra(name)
-            }
-        },
-        confirmButton = { if (onSave != null) TextButton(onClick = { onSave(name) }) { Text("Salva") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
-    )
 }

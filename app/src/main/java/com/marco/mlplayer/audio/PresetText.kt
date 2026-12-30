@@ -29,6 +29,17 @@ object PresetText {
 
     private fun num(s: String): Float? = s.trim().replace(',', '.').toFloatOrNull()
 
+    /** Il testo senza spazi ai bordi e senza BOM iniziale. */
+    private fun clean(text: String) = text.trim().removePrefix("\uFEFF")
+
+    private fun isJson(t: String) = t.startsWith("[") || t.startsWith("{")
+
+    /** Preset di un file Poweramp: un elenco oppure uno solo. */
+    private fun jsonPresets(t: String): List<JSONObject> {
+        val arr = if (t.startsWith("[")) JSONArray(t) else JSONArray().put(JSONObject(t))
+        return List(arr.length()) { arr.getJSONObject(it) }
+    }
+
     private fun typeOf(code: String): String? = when (code.uppercase(Locale.ROOT)) {
         "PK", "PEQ", "PEAK" -> "PK"
         "LS", "LSC", "LSQ" -> "LS"
@@ -38,13 +49,11 @@ object PresetText {
 
     /** Nome + preset. Accetta il JSON di Poweramp (elenco di preset) oppure il testo AutoEQ. */
     fun parseMulti(text: String, fallbackName: String): List<Pair<String, EqPart>> {
-        val t = text.trim().removePrefix("﻿")
-        if (t.startsWith("[") || t.startsWith("{")) {
+        val t = clean(text)
+        if (isJson(t)) {
             return try {
-                val arr = if (t.startsWith("[")) JSONArray(t) else JSONArray().put(JSONObject(t))
                 val out = ArrayList<Pair<String, EqPart>>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
+                for (o in jsonPresets(t)) {
                     val sb = StringBuilder("Preamp: ${o.optDouble("preamp", 0.0)} dB\n")
                     val bands = o.optJSONArray("bands") ?: continue
                     for (k in 0 until bands.length()) {
@@ -91,8 +100,8 @@ object PresetText {
             if (!m.groupValues[1].equals("ON", ignoreCase = true)) continue
             val type = typeOf(m.groupValues[2]) ?: continue
             val f = num(m.groupValues[3]) ?: continue
-            val g = m.groupValues[4].let { if (it.isEmpty()) 0f else num(it) ?: 0f }
-            val q = m.groupValues[5].let { if (it.isEmpty()) 0.707f else num(it) ?: 0.707f }
+            val g = num(m.groupValues[4]) ?: 0f
+            val q = num(m.groupValues[5]) ?: 0.707f
             filters.add(FilterSpec(type, f.coerceIn(20f, 20000f), g.coerceIn(-15f, 15f), q.coerceIn(0.1f, 18f)))
         }
         if (!found) return null
@@ -123,13 +132,11 @@ object PresetText {
      * oppure JSON di Poweramp. Vuoto se il file non ha filtri (per esempio una riga GraphicEQ).
      */
     fun parseParametric(text: String, fallbackName: String): List<Parametric> {
-        val t = text.trim().removePrefix("\uFEFF")
-        if (t.startsWith("[") || t.startsWith("{")) {
+        val t = clean(text)
+        if (isJson(t)) {
             return try {
-                val arr = if (t.startsWith("[")) JSONArray(t) else JSONArray().put(JSONObject(t))
                 val out = ArrayList<Parametric>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
+                for (o in jsonPresets(t)) {
                     val bands = o.optJSONArray("bands") ?: continue
                     val list = ArrayList<PeqBand>()
                     var approxLpHp = 0; var approxBp = 0; var unknown = 0; var oneChannel = 0
@@ -175,8 +182,8 @@ object PresetText {
             val m = filterRe.find(line) ?: continue
             val type = peqType(m.groupValues[2]) ?: continue
             val f = num(m.groupValues[3]) ?: continue
-            val g = m.groupValues[4].let { if (it.isEmpty()) 0f else num(it) ?: 0f }
-            val q = m.groupValues[5].let { if (it.isEmpty()) 0.707f else num(it) ?: 0.707f }
+            val g = num(m.groupValues[4]) ?: 0f
+            val q = num(m.groupValues[5]) ?: 0.707f
             list.add(PeqBand(m.groupValues[1].equals("ON", true), type, f.coerceIn(20f, 20000f), g.coerceIn(-24f, 24f), q.coerceIn(0.1f, 20f)))
         }
         if (list.isEmpty()) return emptyList()

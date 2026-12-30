@@ -117,7 +117,6 @@ class ProcessingAudioSink(
                     processor.outputBits = 32
                 }
             }
-            monitor.lastPlan = plan?.describe(inputFormat.sampleRate) ?: if (bitPerfect) "Bit-perfect (formato del brano)" else "Standard (uscita non adattata)"
             fmt = configureProcessor(inputFormat) ?: inputFormat
         } else {
             processor.forceBypass = false
