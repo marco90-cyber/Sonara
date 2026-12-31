@@ -89,7 +89,7 @@ internal object AutoMixSignals {
     }
 
     /** Musica da ballo: cassa su ogni battito, rullante su 2 e 4 e un piatto in levare molto più brillante della cassa. */
-    fun dance(bpm: Double, seconds: Double, firstDownbeatS: Double, seed: Int = 3): FloatArray {
+    fun dance(bpm: Double, seconds: Double, firstDownbeatS: Double, seed: Int = 3, kicks: Boolean = true): FloatArray {
         val out = FloatArray((seconds * RATE).toInt())
         val random = Random(seed)
         val beat = 60.0 / bpm
@@ -97,8 +97,8 @@ internal object AutoMixSignals {
         while (firstDownbeatS + k * beat < seconds) {
             val t = firstDownbeatS + k * beat
             if (t >= 0) {
-                kick(out, t, 0.7, out.size)
-                if (Math.floorMod(k, 2) == 1) snare(out, t, 0.25, random, out.size)
+                if (kicks) kick(out, t, 0.7, out.size)
+                if (kicks && Math.floorMod(k, 2) == 1) snare(out, t, 0.25, random, out.size)
                 var last = 0.0
                 val start = ((t + beat / 2) * RATE).toInt()
                 for (i in 0 until (0.14 * RATE).toInt()) {

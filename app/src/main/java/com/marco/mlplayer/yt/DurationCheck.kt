@@ -44,6 +44,28 @@ object DurationMatch {
 
     fun sameTitle(a: String, b: String): Boolean = norm(a).let { it.isNotEmpty() && it == norm(b) }
 
+    private val LONG = Regex("\\b(extended|club mix|club version|maxi|long version|12 (inch|mix|version))\\b")
+    private val VERSIONS = Regex("\\b(remix|remixed|rmx|dub|vip|instrumental|karaoke|acoustic|live|demo)\\b")
+
+    /** Versione lunga (Extended Mix, Club Mix, maxi…). */
+    fun isLongVersion(title: String): Boolean = LONG.containsMatchIn(plain(title))
+
+    /**
+     * I due titoli indicano la stessa versione? «Titolo (Extended Mix)» non è «Titolo»: la durata ufficiale dell'uno
+     * non vale per l'altro. Per i remix conta anche di chi sono.
+     */
+    fun sameVersion(a: String, b: String): Boolean {
+        if (isLongVersion(a) != isLongVersion(b)) return false
+        fun kinds(t: String) = VERSIONS.findAll(plain(t)).map { if (it.value.startsWith("r")) "remix" else it.value }.toSet()
+        val x = kinds(a)
+        if (x != kinds(b)) return false
+        if ("remix" !in x) return true
+        fun words(t: String) = REMIX.replace(plain(t), "remix").split(' ').filter { it.isNotBlank() }.toSet()
+        val p = words(a)
+        val q = words(b)
+        return p.intersect(q).size.toDouble() / p.union(q).size >= 0.6
+    }
+
     /** Hanno almeno una parola in comune (quella di YouTube può avere più artisti o «- Topic»). */
     fun artistMatch(a: String, b: String): Boolean {
         val x = tokens(a)
@@ -101,10 +123,10 @@ object DurationMatch {
             .filter { it.item.videoId != excludeId && it.item.durationSec > 0 }
             .filter { !isUnwanted(it.item.title, it.item.artist, artist, title) }
             .filter { abs(it.item.durationSec - refSec) <= tol }
-            .filter { titleSim(title, it.item.title) >= 0.6 }
+            .filter { titleSim(title, it.item.title) >= 0.6 && isLongVersion(title) == isLongVersion(it.item.title) }
             .map { c ->
                 val d = abs(c.item.durationSec - refSec)
-                val sure = d <= 3 && sameTitle(title, c.item.title) && artistMatch(artist, c.item.artist) && !c.isVideo
+                val sure = d <= 3 && sameTitle(title, c.item.title) && sameVersion(title, c.item.title) && artistMatch(artist, c.item.artist) && !c.isVideo
                 Pick(c, 100.0 - d * 5 - (if (c.isVideo) 10 else 0) + titleSim(title, c.item.title) * 20, sure)
             }
             .maxByOrNull { it.score }
@@ -125,7 +147,7 @@ object DurationRef {
     fun lookup(title: String, artist: String): Ref? = lookupFull(title, artist).ref
 
     fun lookupFull(title: String, artist: String): Lookup {
-        val key = DurationMatch.norm(title) + "|" + DurationMatch.norm(artist)
+        val key = title.lowercase().trim() + "|" + DurationMatch.norm(artist)
         cache[key]?.let { return Lookup(it.takeIf { r -> r !== NONE }, true) }
         val main = DurationMatch.mainArtist(artist)
         var answered = false
@@ -163,7 +185,7 @@ object DurationRef {
             val sec = if (source == "iTunes") raw / 1000 else raw
             if (sec <= 0) continue
             val t = o.optString(titleKey)
-            if (DurationMatch.titleSim(title, t) < 0.6) continue
+            if (DurationMatch.titleSim(title, t) < 0.6 || !DurationMatch.sameVersion(title, t)) continue
             if (!DurationMatch.artistMatch(artist, artistOf(o))) continue
             return Ref(sec, source)
         }

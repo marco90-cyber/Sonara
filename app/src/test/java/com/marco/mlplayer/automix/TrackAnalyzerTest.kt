@@ -52,6 +52,28 @@ class TrackAnalyzerTest {
         }
     }
 
+    /** Metà finestra senza cassa (un break col solo piatto): il tempo resta sicuro. */
+    @Test
+    fun aHalfWithoutKicks_keepsTheConfidence() {
+        val full = AutoMixSignals.dance(126.0, 120.0, 0.41)
+        val quiet = AutoMixSignals.dance(126.0, 120.0, 0.41, kicks = false)
+        for (i in full.size / 2 until full.size) full[i] = quiet[i]
+        val grid = requireNotNull(TrackAnalyzer.analyze(full, RATE, 0.0, dj = true).grid) { "no grid" }
+        assertEquals(126.0, grid.bpm.toDouble(), 0.2)
+        assertTrue("confidence ${grid.confidence}", grid.confidence >= 0.6f)
+    }
+
+    /** Col tempo dell'altro capo del brano la griglia si affina; con un tempo che non c'entra non deve sembrare sicura. */
+    @Test
+    fun hint_isRefinedButNotInvented() {
+        val pcm = AutoMixSignals.dance(131.0, 60.0, 0.41)
+        val good = TrackAnalyzer.analyze(pcm, RATE, 0.0, dj = true, hintBpm = 130.2).grid!!
+        assertEquals(131.0, good.bpm.toDouble(), 0.2)
+        assertTrue(good.confidence >= 0.6f)
+        val wrong = TrackAnalyzer.analyze(pcm, RATE, 0.0, dj = true, hintBpm = 113.0).grid
+        assertTrue("wrong ${wrong?.confidence}", (wrong?.confidence ?: 0f) < 0.6f)
+    }
+
     /** Un errore di tempo piccolo si accumula: dopo 40 secondi la griglia deve essere ancora sulla cassa. */
     @Test
     fun normalWindow_staysOnTheBeatToTheEnd() {

@@ -46,6 +46,7 @@ object AutoFix {
                 val o = JSONObject(file.readText())
                 o.optJSONObject("checked")?.let { c -> c.keys().forEach { k -> checked[k] = c.optLong(k) } }
                 o.optJSONArray("ignored")?.let { a -> for (i in 0 until a.length()) ignored.add(a.getString(i)) }
+                if (!o.optBoolean("longVersions")) restoreLongVersions()
             }
         }.onFailure { AppLog.w(TAG, "Lettura non riuscita: ${it.message}") }
         // due operai: i brani si controllano nell'ordine in cui entrano in coda, senza fare troppe richieste insieme
@@ -63,6 +64,23 @@ object AutoFix {
                 }
             }
         }
+    }
+
+    /**
+     * Una volta sola: fino alla 1.0.162 gli Extended Mix venivano scambiati con la versione corta dello stesso brano.
+     * Si ripristinano quelli cambiati dal controllo automatico, e si ricontrollano con la regola giusta.
+     */
+    private fun restoreLongVersions() {
+        val wrong = YtOverrides.map.values.filter {
+            it.orig.videoId in checked && !it.useTargetMeta && DurationMatch.isLongVersion(it.orig.title) &&
+                !DurationMatch.isLongVersion(it.target.title) && it.target.durationSec < it.orig.durationSec
+        }
+        for (o in wrong) {
+            YtOverrides.clear(o.orig.videoId)
+            checked.remove(o.orig.videoId)
+        }
+        if (wrong.isNotEmpty()) AppLog.i(TAG, "Ripristinate ${wrong.size} versioni lunghe scambiate per quelle corte")
+        save()
     }
 
     /** Mette il brano in fila per il controllo (se l'impostazione è attiva e non è già stato visto di recente). */
@@ -128,7 +146,7 @@ object AutoFix {
         saveJob = app.appScope.launch(Dispatchers.IO) {
             delay(5000)
             writer?.write({ AppLog.w(TAG, "Salvataggio non riuscito: ${it.message}") }) {
-                JSONObject().put("checked", JSONObject(checked.toMap())).put("ignored", JSONArray(ignored.toList())).toString()
+                JSONObject().put("checked", JSONObject(checked.toMap())).put("ignored", JSONArray(ignored.toList())).put("longVersions", true).toString()
             }
         }
     }

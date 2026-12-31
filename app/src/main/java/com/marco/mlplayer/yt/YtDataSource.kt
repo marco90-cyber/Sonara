@@ -9,6 +9,8 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.marco.mlplayer.util.Net
 import java.io.IOException
@@ -29,9 +31,15 @@ object YtDataSource {
         val length = if (Yt.currentQuality() == 2) WARM_BYTES / 2 else WARM_BYTES
         val source = factory(context, cacheMb).createDataSource()
         try {
-            source.open(DataSpec.Builder().setUri(uri).setLength(length).build())
+            // si apre tutto il file e se ne legge solo l'inizio: così la cache ne conosce la lunghezza vera
+            source.open(DataSpec.Builder().setUri(uri).build())
             val buffer = ByteArray(16 * 1024)
-            while (source.read(buffer, 0, buffer.size) >= 0) { /* la cache scrive mentre si legge */ }
+            var total = 0L
+            while (total < length) {
+                val n = source.read(buffer, 0, buffer.size)
+                if (n < 0) break
+                total += n
+            }
         } finally {
             source.close()
         }
@@ -39,7 +47,14 @@ object YtDataSource {
 
     private const val WARM_BYTES = 256 * 1024L
 
-    fun factory(context: Context, cacheMb: Int): DataSource.Factory {
+    /**
+     * Cosa si è aperto per un brano. Media3 riapre il flusso più volte (salti, blocchi, errori): se intanto cambiano
+     * la sorgente, la qualità o arriva il file scaricato, deve continuare con lo stesso, o si mescolano due file.
+     */
+    class Pin(val target: String, val file: Uri?, val quality: Int)
+
+    /** [pins]: scelte fissate da un lettore, per id del brano; senza, ogni apertura decide da capo. */
+    fun factory(context: Context, cacheMb: Int, pins: MutableMap<String, Pin>? = null): DataSource.Factory {
         // stesso client di ricerche e link: le connessioni restano aperte e un blocco nuovo non rifà la stretta di mano
         val http = OkHttpDataSource.Factory(Net.client).setUserAgent(Net.BROWSER_UA)
         // i flussi di YouTube si scaricano a blocchi, con attesa e nuovo tentativo su 429 e 5xx
@@ -57,13 +72,27 @@ object YtDataSource {
             if (spec.uri.scheme != "yt") return@Resolver spec
             val id = spec.uri.schemeSpecificPart.orEmpty()
             if (id.isBlank()) throw IOException("Indirizzo YouTube non valido")
-            // con la sorgente cambiata il file scaricato (dell'audio sbagliato) non si usa e la cache segue il video scelto
-            val overridden = YtOverrides.has(id)
-            if (!overridden) YtDownloads.fileUri(id)?.let { return@Resolver spec.withUri(it) }
-            // l'analisi (frammento "low") legge il flusso più leggero: meno da scaricare e decodificare
-            val quality = if (spec.uri.fragment == "low") 2 else Yt.currentQuality()
-            val r = Yt.resolve(id, quality = quality)
-            spec.buildUpon().setUri(Uri.parse(r.url)).setKey("yt:${YtOverrides.target(id)}:${r.mime}:${r.bitrateKbps}").build()
+            val pin = pins?.get(id) ?: run {
+                val target = YtOverrides.target(id)
+                // con la sorgente cambiata il file scaricato (dell'audio sbagliato) non si usa e la cache segue il video scelto
+                val file = if (target == id) YtDownloads.fileUri(id) else null
+                // la forma d'onda (frammento "low") legge il flusso più leggero: meno da scaricare e decodificare
+                Pin(target, file, if (spec.uri.fragment == "low") 2 else Yt.currentQuality()).also { pins?.put(id, it) }
+            }
+            pin.file?.let { return@Resolver spec.withUri(it) }
+            val r = Yt.resolve(pin.target, quality = pin.quality, followOverride = false)
+            val url = Uri.parse(r.url)
+            val key = "yt:${pin.target}:${r.mime}:${r.bitrateKbps}"
+            // con l'inizio già in cache la lunghezza resterebbe ignota e l'analisi si fermerebbe subito
+            val length = url.getQueryParameter("clen")?.toLongOrNull() ?: 0L
+            if (cache != null && length > 0) runCatching {
+                if (ContentMetadata.getContentLength(cache.getContentMetadata(key)) < 0) {
+                    val change = ContentMetadataMutations()
+                    ContentMetadataMutations.setContentLength(change, length)
+                    cache.applyContentMetadataMutations(key, change)
+                }
+            }
+            spec.buildUpon().setUri(url).setKey(key).build()
         })
     }
 }

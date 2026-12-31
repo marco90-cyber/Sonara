@@ -110,7 +110,7 @@ object TrackAnalyzer {
     private const val SECTION_WEIGHT = 1.5
     private const val SNARE_WEIGHT = 1.0
 
-    fun analyze(pcm: FloatArray, sampleRate: Int, startMs: Double, dj: Boolean = false): WindowAnalysis {
+    fun analyze(pcm: FloatArray, sampleRate: Int, startMs: Double, dj: Boolean = false, hintBpm: Double? = null): WindowAnalysis {
         val endMs = startMs + pcm.size * 1000.0 / sampleRate
         val onsets = onsetFrames(pcm, sampleRate)
         val frameMs = HOP * 1000.0 / sampleRate
@@ -122,7 +122,7 @@ object TrackAnalyzer {
         val audibleStart = level.firstAudible()?.let { frameCenterMs(it.toDouble()).toLong() }
         val audibleEnd = level.lastAudible()?.let { frameCenterMs(it.toDouble()).toLong() }
         val enough = pcm.size >= sampleRate * MIN_ANALYSIS_SECONDS
-        val grid = if (enough) fitGrid(onsets, sampleRate.toDouble() / HOP, dj)?.let { fit ->
+        val grid = if (enough) fitGrid(onsets, sampleRate.toDouble() / HOP, dj, hintBpm)?.let { fit ->
             BeatGrid(
                 bpm = fit.bpm.toFloat(),
                 downbeatMs = onsetMs(fit.downbeatFrame),
@@ -304,14 +304,14 @@ object TrackAnalyzer {
      * 30 s, dove le pause senza battito pesano poco, poi si affina su tutta la
      * finestra: con un passo dello 0,1% su due minuti i battiti finirebbero fuori.
      */
-    private fun fitGrid(onsets: Onsets, framesPerSecond: Double, dj: Boolean): GridFit? {
+    private fun fitGrid(onsets: Onsets, framesPerSecond: Double, dj: Boolean, hintBpm: Double?): GridFit? {
         val novelty = onsets.novelty
         val bass = onsets.bassNovelty
-        val fallback = { fitSection(novelty, bass, framesPerSecond, dj, onsets) }
+        val fallback = { fitSection(novelty, bass, framesPerSecond, dj, hintBpm, onsets) }
         if (novelty.size <= framesPerSecond * LONG_WINDOW_SECONDS) return fallback()
         val length = (framesPerSecond * CHUNK_SECONDS).toInt()
         val fits = (0..novelty.size - length step length / 2).mapNotNull { from ->
-            fitSection(novelty.copyOfRange(from, from + length), bass.copyOfRange(from, from + length), framesPerSecond, dj)
+            fitSection(novelty.copyOfRange(from, from + length), bass.copyOfRange(from, from + length), framesPerSecond, dj, hintBpm)
         }.filter { it.confidence >= 0.6 }.sortedBy { it.bpm }
         val median = fits.getOrNull(fits.size / 2)?.bpm ?: return fallback()
         val agreeing = fits.filter { abs(it.bpm / median - 1.0) <= 0.01 }
@@ -331,10 +331,11 @@ object TrackAnalyzer {
     }
 
     private fun fitSection(
-        novelty: FloatArray, bass: FloatArray, framesPerSecond: Double, dj: Boolean, sections: Onsets? = null,
+        novelty: FloatArray, bass: FloatArray, framesPerSecond: Double, dj: Boolean, hintBpm: Double?, sections: Onsets? = null,
     ): GridFit? {
         if (novelty.size < framesPerSecond * MIN_ANALYSIS_SECONDS || novelty.all { it == 0f }) return null
-        val coarse = coarsePeriod(novelty, framesPerSecond, dj) ?: return null
+        // il tempo dell'altro capo del brano, se noto: basta affinarlo
+        val coarse = hintBpm?.let { 60.0 * framesPerSecond / it } ?: coarsePeriod(novelty, framesPerSecond, dj) ?: return null
         // Fine tempo: the comb that collects the most onset energy within +-3 %.
         var bestPeriod = coarse
         var bestScore = -1.0
@@ -358,7 +359,7 @@ object TrackAnalyzer {
                 bestPeriod = period
             }
         }
-        return gridAt(novelty, bass, framesPerSecond, notTwoThirds(bass, bestPeriod, framesPerSecond, dj), null, sections)
+        return gridAt(novelty, bass, framesPerSecond, if (hintBpm != null) bestPeriod else notTwoThirds(bass, bestPeriod, framesPerSecond, dj), null, sections)
     }
 
     /** Griglia col periodo dato; [measured] è l'affidabilità già misurata sui pezzi. */
@@ -370,10 +371,13 @@ object TrackAnalyzer {
         if (beats.size < 16) return null
 
         val half = novelty.size / 2
-        val firstHalf = bestPhase(novelty, period, 0, half).first
-        val secondHalf = bestPhase(novelty, period, half, novelty.size).first
+        val (firstHalf, firstScore) = bestPhase(novelty, period, 0, half)
+        val (secondHalf, secondScore) = bestPhase(novelty, period, half, novelty.size)
         val drift = abs(wrap(firstHalf - secondHalf, period))
-        val stable = drift <= period * 0.08
+        // Sonara: una metà può agganciare la cassa e l'altra il piatto in levare (mezzo battito esatto): il tempo è
+        // comunque lo stesso. E una metà quasi senza colpi (un break) non dice niente.
+        val quietHalf = minOf(firstScore, secondScore) < maxOf(firstScore, secondScore) * 0.35
+        val stable = quietHalf || minOf(drift, period / 2 - drift) <= period * 0.08
         // Random onsets still put a +-1 frame hit near ~30 % of any grid.
         var confidence = measured ?: run {
             // il tempo è sicuro se torna regolare la cassa, oppure il piatto in levare, anche quando uno copre l'altro

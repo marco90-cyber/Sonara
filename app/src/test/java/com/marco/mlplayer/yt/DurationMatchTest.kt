@@ -73,6 +73,23 @@ class DurationMatchTest {
         assertNull(DurationMatch.best("Titolo", "Artista", 200, listOf(src("b", "Tutt'altra canzone", "Artista", 200))))
     }
 
+    /** Dal log: Shinjuku (Extended Mix), 354 s, finiva sulla versione da 168 s. */
+    @Test
+    fun extendedMixesStayExtended() {
+        val list = listOf(src("short", "Shinjuku", "Franky Rizardo", 168), src("long", "Shinjuku (Extended Mix)", "Franky Rizardo", 354))
+        assertNull(DurationMatch.best("Shinjuku (Extended Mix)", "Franky Rizardo", 168, list.take(1)))
+        val p = DurationMatch.best("Shinjuku (Extended Mix)", "Franky Rizardo", 353, list)!!
+        assertEquals("long", p.source.item.videoId)
+        assertTrue(p.sure)
+        assertFalse(DurationMatch.sameVersion("Shinjuku (Extended Mix)", "Shinjuku"))
+        assertTrue(DurationMatch.sameVersion("Shinjuku (Extended Mix)", "Shinjuku (Extended Version)"))
+        assertTrue(DurationMatch.sameVersion("Titolo", "Titolo (Radio Edit)"))
+        assertTrue(DurationMatch.sameVersion("Titolo", "Titolo - Remastered 2011"))
+        assertFalse(DurationMatch.sameVersion("Titolo", "Titolo (Live)"))
+        assertFalse(DurationMatch.sameVersion("Titolo (Tizio Remix)", "Titolo (Caio Sempronio Remix)"))
+        assertTrue(DurationMatch.sameVersion("Titolo (Tizio Remix)", "Titolo (Tizio Rmx)"))
+    }
+
     @Test
     fun skipsTheSourceAlreadyInUse() {
         val list = listOf(src("same", "Titolo", "Artista", 200))

@@ -98,8 +98,14 @@ class DualDeckTransportCoordinator(
     var onPerformDeckSwap: ((outgoing: ExoPlayer, incoming: ExoPlayer) -> Unit)? = null
     var onTransitionComplete: (() -> Unit)? = null
     var analysisInput: ((MediaItem) -> AnalysisInput?)? = null
+    /** Il video aperto davvero dal lettore per un brano (vedi «Cambia sorgente»). */
+    var sourceOf: (String) -> String = YtOverrides::target
     /** The deck's AutoMix taps; null when its sink is not on the processed float path. */
     var deckSink: ((ExoPlayer) -> DeckTaps?)? = null
+
+    /** One stream, one analysis: l'analisi segue il video che suona. */
+    private fun analysisKey(item: MediaItem): String =
+        item.localConfiguration?.customCacheKey ?: sourceOf(item.mediaId.removePrefix("yt_"))
 
     private var pairKey: String? = null
     private var decision: MixDecision? = null
@@ -269,7 +275,7 @@ class DualDeckTransportCoordinator(
     }
 
     /**
-     * Sonara: arrivati in ritardo ma con almeno 8 battute davanti, si resta a
+     * Sonara: arrivati in ritardo ma con almeno 4 battute davanti, si resta a
      * tempo partendo dalla prossima battuta invece di ripiegare sulla dissolvenza.
      */
     private fun shorterBeatmix(plan: MixPlan, positionMs: Long): MixPlan? {
@@ -766,7 +772,7 @@ class DualDeckTransportCoordinator(
         private const val MIN_LATE_FADE_MS = 2_000L
         private const val LATE_FADE_MS = 6_000L
         private const val LATE_LEAD_MS = 1_500L
-        private const val LATE_MIN_BARS = 8
+        private const val LATE_MIN_BARS = 4
         private const val WATCHDOG_SLACK_MS = 20_000L
         private const val COMPLETED_BADGE_MS = 1_500L
         private const val GLIDE_STEPS = 40
@@ -775,10 +781,5 @@ class DualDeckTransportCoordinator(
         private const val GLIDE_MS_PER_PERCENT = 2_000f
         private const val BPM_DISPLAY_CONFIDENCE = 0.6f
         private const val KEY_DISPLAY_CONFIDENCE = 0.5f
-
-        /** One stream, one analysis: the cache key the player itself uses, else the media id. */
-        fun analysisKey(item: MediaItem): String = item.localConfiguration?.customCacheKey
-            // con «Cambia sorgente» l'audio è di un altro video: l'analisi segue quello
-            ?: YtOverrides.target(item.mediaId.removePrefix("yt_"))
     }
 }

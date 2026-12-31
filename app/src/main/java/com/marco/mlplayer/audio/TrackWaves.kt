@@ -14,6 +14,7 @@ import com.marco.mlplayer.automix.analysis.PcmWindowDecoder
 import com.marco.mlplayer.data.Settings
 import com.marco.mlplayer.data.Track
 import com.marco.mlplayer.util.AppLog
+import com.marco.mlplayer.yt.Yt
 import com.marco.mlplayer.yt.YtDataSource
 import com.marco.mlplayer.yt.YtDownloads
 import com.marco.mlplayer.yt.YtOverrides
@@ -52,7 +53,17 @@ class TrackWaves(private val context: Context, private val settings: Settings, p
         if (settings.waveMode == OFF || durationMs !in 1L..MAX_MS) return
         job = scope.launch {
             try {
-                load(t, source, durationMs)
+                try {
+                    load(t, source, durationMs)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // YouTube a volte rifiuta il primo link (403): più tardi se ne usa uno nuovo
+                    AppLog.d(TAG, "Forma d'onda di «${t.title}»: riprovo (${e.message})")
+                    delay(RETRY_DELAY_MS)
+                    if (source.startsWith("yt:")) Yt.forget(source.removePrefix("yt:"))
+                    load(t, source, durationMs)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -114,6 +125,7 @@ class TrackWaves(private val context: Context, private val settings: Settings, p
         const val ALWAYS = 2
         private const val TAG = "Onda"
         private const val START_DELAY_MS = 2_500L
+        private const val RETRY_DELAY_MS = 8_000L
         private const val STEP_MS = 20_000L
         /** Oltre 20 minuti (mix, live) resta la barra semplice. */
         private const val MAX_MS = 20 * 60_000L

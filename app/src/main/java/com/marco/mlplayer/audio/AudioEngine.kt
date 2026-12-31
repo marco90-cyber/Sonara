@@ -56,6 +56,8 @@ import com.marco.mlplayer.util.khz
 import com.marco.mlplayer.yt.Yt
 import com.marco.mlplayer.yt.YtApi
 import com.marco.mlplayer.yt.YtDataSource
+import com.marco.mlplayer.yt.YtOverrides
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -80,6 +82,8 @@ class AudioEngine(
         val processor: EqAudioProcessor,
         val sink: ProcessingAudioSink,
         val controls: FadingPlayer,
+        /** Cosa ha aperto per ogni brano: AutoMix deve analizzare proprio quello. */
+        val pins: MutableMap<String, YtDataSource.Pin>,
     )
 
     private lateinit var active: Deck
@@ -172,6 +176,7 @@ class AudioEngine(
         processor.metering = primary
         processor.setSettings(settings.dsp)
         processor.trimDb = settings.compareTrimDb
+        val pins = ConcurrentHashMap<String, YtDataSource.Pin>()
         lateinit var sink: ProcessingAudioSink
         val factory = object : DefaultRenderersFactory(app) {
             override fun buildAudioSink(
@@ -193,7 +198,7 @@ class AudioEngine(
         factory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         val exo = ExoPlayer.Builder(app, factory)
             // i brani "yt:<id>" vengono risolti in un link audio solo all'apertura del flusso
-            .setMediaSourceFactory(DefaultMediaSourceFactory(YtDataSource.factory(app, settings.cacheMb)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(YtDataSource.factory(app, settings.cacheMb, pins)))
             // il brano parte con 1 s di audio già pronto (di solito 2,5 s); si tengono da 1 a 2 minuti pronti, così
             // gallerie e zone senza campo non si sentono (2 minuti sono circa 2,5 MB)
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(60_000, 120_000, 1_000, 3_000).build())
@@ -210,7 +215,7 @@ class AudioEngine(
         // cambio brano a mano: il brano che suona cala piano (secondi scelti nelle impostazioni)
         fader.skipFadeMs = { if (settings.skipFade) settings.skipFadeSec.coerceIn(0, 15) * 1000 else 0 }
         // il player costruisce il sink subito: serve per le prese di AutoMix
-        return Deck(exo, processor, sink, fader)
+        return Deck(exo, processor, sink, fader, pins)
     }
 
     private val mediaAttributes: AudioAttributes
@@ -251,11 +256,19 @@ class AudioEngine(
             }
             c.analysisInput = { item ->
                 item.localConfiguration?.uri?.let {
-                    AnalysisInput(YtDataSource.factory(app, settings.cacheMb), DataSpec.Builder().setUri(it).build())
+                    val uri = if (it.scheme == "yt") Uri.parse("yt:" + sourceOf(it.schemeSpecificPart.orEmpty())) else it
+                    AnalysisInput(YtDataSource.factory(app, settings.cacheMb), DataSpec.Builder().setUri(uri).build())
                 }
             }
+            c.sourceOf = ::sourceOf
             c.deckSink = { exo -> listOfNotNull(active, standby, fading).firstOrNull { it.player === exo }?.sink?.takeIf { it.tapsAvailable }?.autoMixTaps }
         }
+    }
+
+    /** Il video che suona davvero per il brano [id]: quello aperto dal lettore, anche se nel frattempo è stato corretto. */
+    private fun sourceOf(id: String): String {
+        val deck = if (player.currentMediaItem?.mediaId == "yt_$id") active else standby
+        return deck?.pins?.get(id)?.target ?: YtOverrides.target(id)
     }
 
     /** Situazione del passaggio, per l'etichetta e il popup del lettore. */
@@ -350,8 +363,11 @@ class AudioEngine(
         val deck = standby ?: createDeck(primary = false).also { standby = it }
         val s = deck.player
         if (s.mediaItemCount == player.mediaItemCount && s.currentMediaItemIndex == nextIndex &&
-            s.currentMediaItem?.mediaId == nextItem.mediaId && s.playbackState != Player.STATE_IDLE
+            s.currentMediaItem?.mediaId == nextItem.mediaId && s.playbackState != Player.STATE_IDLE &&
+            // la sorgente corretta mentre era già pronto: si ricarica
+            nextItem.mediaId.removePrefix("yt_").let { id -> (deck.pins[id]?.target ?: YtOverrides.target(id)) == YtOverrides.target(id) }
         ) return
+        deck.pins.clear()
         s.volume = 0f
         s.pause()
         s.playbackParameters = player.playbackParameters
@@ -487,6 +503,10 @@ class AudioEngine(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // i brani passati, se tornano, si riaprono da capo; il prossimo può essere già in lettura
+                val keep = listOf(player.currentMediaItemIndex, player.nextMediaItemIndex)
+                    .mapNotNull { queue.getOrNull(it)?.uri?.removePrefix("yt:") }
+                active.pins.keys.retainAll { it in keep }
                 updateCurrent()
                 prefetchNext()
             }
@@ -793,6 +813,7 @@ class AudioEngine(
     /** Ferma transizioni e analisi della coda precedente e azzera le informazioni sul flusso. */
     private fun resetQueue(tracks: List<Track>) {
         coordinator.endTransition()
+        active.pins.clear()
         queue = tracks
         runtimeSampleRate = 0
         runtimePcmBits = 0
@@ -940,6 +961,7 @@ class AudioEngine(
             val t = queue.getOrNull(idx)
             if (t != null) runCatching { player.replaceMediaItem(idx, toMediaItem(t)) }
             player.stop()
+            t?.uri?.removePrefix("yt:")?.let { active.pins.remove(it) }
             player.prepare()
             player.seekTo(idx, pos)
             player.playWhenReady = play
