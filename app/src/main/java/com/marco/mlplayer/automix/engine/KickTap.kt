@@ -7,12 +7,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLongArray
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.sin
 
 /**
  * Kick onsets in a deck's own playback media time, taken from the PCM the
@@ -67,6 +63,8 @@ class KickTap {
         slow = 0.0
         lastOnsetUs = Long.MIN_VALUE
         warmupBlocks = (SLOW_MS / BLOCK_MS).toInt()
+        // dopo un salto l'audio può cadere qualche millesimo più in là: le casse di prima non valgono più
+        count.set(0)
     }
 
     fun process(output: ByteBuffer, channelCount: Int, sampleRate: Int, mediaUs: Long) {
@@ -130,30 +128,23 @@ class KickTap {
 object KickTiming {
     private const val MIN_KICKS = 4
     private const val RECENT_KICKS = 16
+    private const val CLUSTER_MS = 20.0
 
     /**
-     * Median offset (ms, within half a beat) of the latest kicks from their
-     * nearest grid beats, or null when there are too few or they disagree by
-     * more than an eighth of a beat (not a steady kick, so no evidence).
+     * Distanza (ms, entro mezzo battito) delle ultime casse dalla griglia, o null se sono poche o sparse. Sonara: si
+     * cerca il gruppo più fitto, così le note di basso tra una cassa e l'altra non spostano la misura.
      */
     fun offsetMs(onsetsUs: LongArray?, grid: BeatGrid): Double? {
         if (onsetsUs == null || onsetsUs.size < MIN_KICKS) return null
         val beat = grid.beatMs
-        val offsets = onsetsUs.takeLast(RECENT_KICKS).map { us ->
-            val raw = (us / 1000.0 - grid.downbeatMs) % beat
-            val wrapped = (raw + beat) % beat
-            if (wrapped > beat / 2) wrapped - beat else wrapped
-        }
-        // i colpi vicini alla griglia sono le casse; quelli in mezzo, se ci sono, sono note di basso in levare
-        val near = offsets.filter { abs(it) <= beat / 6 }.sorted()
-        if (near.size >= MIN_KICKS && near.size * 5 >= offsets.size * 2) return near[near.size / 2]
-        // Sonara: attorno a mezzo battito i valori saltano da +metà a -metà; si misurano rispetto alla loro direzione media
-        val angle = atan2(offsets.sumOf { sin(2 * PI * it / beat) }, offsets.sumOf { cos(2 * PI * it / beat) })
-        val center = angle / (2 * PI) * beat
-        val around = offsets.map { wrap(it - center, beat) }.sorted()
-        val median = around[around.size / 2]
-        val spread = around.map { abs(it - median) }.sorted()[around.size / 2]
-        return if (spread <= beat / 8) wrap(center + median, beat) else null
+        val offsets = onsetsUs.takeLast(RECENT_KICKS).map { wrap(it / 1000.0 - grid.downbeatMs, beat) }
+        val center = offsets.maxByOrNull { c ->
+            // a parità di gruppo vince quello più vicino alla griglia
+            offsets.count { abs(wrap(it - c, beat)) <= CLUSTER_MS } - abs(c) / beat
+        } ?: return null
+        val group = offsets.map { wrap(it - center, beat) }.filter { abs(it) <= CLUSTER_MS }.sorted()
+        if (group.size < MIN_KICKS || group.size * 5 < offsets.size * 2) return null
+        return wrap(center + group[group.size / 2], beat)
     }
 
     /** [ms] riportato entro mezzo battito. */

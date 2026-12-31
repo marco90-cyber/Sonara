@@ -8,7 +8,11 @@ import com.marco.mlplayer.automix.PlayableTrack
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.yt.Yt
 import java.io.File
+import com.marco.mlplayer.automix.engine.KickTap
+import com.marco.mlplayer.automix.engine.KickTiming
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
@@ -103,6 +107,17 @@ class AcousticSignatureExtractor(
     /** Un capo del brano: l'audio decodificato (circa 11 kHz) e la sua analisi. */
     private class End(val audio: PcmWindowDecoder.Window, val analysis: WindowAnalysis)
 
+    /** Solo per il log: distanza della cassa dalla griglia, da confrontare con quella misurata durante il passaggio. */
+    private fun kickOffset(w: PcmWindowDecoder.Window, a: WindowAnalysis): String {
+        val grid = a.grid ?: return "?"
+        val tap = KickTap().apply { enabled = true }
+        val size = minOf(w.pcm.size, w.sampleRate * 30)
+        val buffer = ByteBuffer.allocate(size * 4).order(ByteOrder.nativeOrder())
+        buffer.asFloatBuffer().put(w.pcm, 0, size)
+        tap.process(buffer, 1, w.sampleRate, (w.startMs * 1000).toLong())
+        return KickTiming.offsetMs(tap.onsetsSince(0L), grid)?.let { "%.0f".format(it) } ?: "?"
+    }
+
     private fun window(window: PcmWindowDecoder.Window, dj: Boolean, hintBpm: Double? = null): WindowAnalysis =
         TrackAnalyzer.analyze(window.pcm, window.sampleRate, window.startMs, dj, hintBpm)
 
@@ -139,7 +154,7 @@ class AcousticSignatureExtractor(
             if (got < expected / 2) return null
             val read = System.currentTimeMillis()
             End(decoded, window(decoded, dj)).also {
-                AppLog.i(TAG, "'${track.title}' $name: lettura ${read - begun} ms, calcolo ${System.currentTimeMillis() - read} ms")
+                AppLog.i(TAG, "'${track.title}' $name: lettura ${read - begun} ms, calcolo ${System.currentTimeMillis() - read} ms, cassa a ${kickOffset(decoded, it.analysis)} ms dalla griglia")
             }
         }
         // inizio, fine e testo insieme

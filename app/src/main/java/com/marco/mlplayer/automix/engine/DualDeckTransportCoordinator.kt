@@ -695,6 +695,7 @@ class DualDeckTransportCoordinator(
         private val sync = BeatSync(beatMs, plan.tempoRatio.toDouble(), plan.overlapMs.toDouble(), seekLatencyMs)
         private var lastSpeed = plan.tempoRatio
         private var correctionMs = 0.0
+        private var kicksKnown = false
         private var kicksState = "griglia"
         private var lastLogMs = 0L
 
@@ -713,9 +714,10 @@ class DualDeckTransportCoordinator(
             val playing = incoming.isPlaying && outgoing.isPlaying
             val raw = incoming.currentPosition - plan.incomingTimeFor(outgoing.currentPosition) - correctionMs
             val wasOpen = sync.open
-            val step = sync.step(now, raw, playing, progress)
+            val step = sync.step(now, raw, playing, progress, kicksKnown)
             step.seekByMs?.let {
                 AppLog.i(TAG, "Sync: salto ${"%.0f".format(it)}ms (${sync.seeks}, muto), errore=${"%.0f".format(sync.errorMs)}ms")
+                kicksKnown = false
                 incoming.seekTo((incoming.currentPosition + it).toLong().coerceAtLeast(0L))
             }
             if (sync.open && !wasOpen) {
@@ -733,12 +735,15 @@ class DualDeckTransportCoordinator(
             if (inGrid == null || outGrid == null) return
             val inOffset = KickTiming.offsetMs(incomingKicks?.onsetsSince(0L), inGrid)
             val outOffset = KickTiming.offsetMs(outgoingKicks?.onsetsSince(0L), outGrid)
-            val c = BeatSync.kickCorrection(inOffset, outOffset, inGrid.beatMs, outGrid.beatMs, plan.tempoRatio.toDouble())
-            if (c != null) {
-                correctionMs = c
-                kicksState = "casse"
-            } else if (inOffset != null && outOffset != null) {
-                kicksState = "casse lontane, in=${"%.0f".format(inOffset)} out=${"%.0f".format(outOffset)}"
+            if (inOffset == null || outOffset == null) return
+            val c = BeatSync.kickCorrection(inOffset, outOffset, inGrid.beatMs, plan.tempoRatio.toDouble())
+            val seen = "in=${"%.0f".format(inOffset)} out=${"%.0f".format(outOffset)}"
+            when {
+                c == null -> kicksState = "casse incerte, $seen"
+                // finché è muto vale l'ultima misura; poi si segue piano, e un cambio netto (altre note di basso) si ignora
+                !kicksKnown || !sync.open -> { correctionMs = c; kicksKnown = true; kicksState = "casse, $seen" }
+                abs(c - correctionMs) <= MAX_KICK_DRIFT_MS -> { correctionMs += (c - correctionMs) * 0.02; kicksState = "casse, $seen" }
+                else -> kicksState = "casse cambiate, $seen"
             }
         }
 
@@ -755,6 +760,7 @@ class DualDeckTransportCoordinator(
     companion object {
         private const val TAG = "AutoMix"
         private const val RELEASE_PROGRESS = 0.97f
+        private const val MAX_KICK_DRIFT_MS = 30.0
         private const val MIN_SPEED_STEP = 0.001f
         private const val TICK_MS = 20L
         /** This close to the end analysis starts at once. */
