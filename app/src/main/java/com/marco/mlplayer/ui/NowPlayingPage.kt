@@ -357,6 +357,8 @@ fun NowPlayingPage(env: AppEnv) {
                 val waveMode = env.settings.waveMode
                 LaunchedEffect(t?.id, dur > 0, waveMode) { if (t != null) waves.request(t, e.player.duration.takeIf { it > 0 } ?: t.durationMs) }
                 val bars = if (t != null && waveMode != TrackWaves.OFF) waves.of(t.id) else null
+                val after = e.upNext()
+                LaunchedEffect(after?.id, bars != null, waveMode) { if (bars != null) waves.prepare(after) }
                 if (bars != null) WaveSeekBar(
                     bars, frac, onChange = { drag = it }, onFinished = seek,
                     description = "${mmss((frac * dur).toLong())} di ${mmss(dur)}",

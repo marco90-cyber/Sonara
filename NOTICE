@@ -11,6 +11,12 @@ Tryptify (https://github.com/tryptz/Tryptify) - GPL-3.0
 
 Audio EQ Cookbook, Robert Bristow-Johnson - formule dei filtri biquad (nessun codice incluso).
 
+Mixxx (https://github.com/mixxxdj/mixxx) - GPL-2.0-or-later, usata qui come GPL-3.0-or-later.
+Il riconoscimento del tempo (automix/analysis/MixxxBeats.kt) è la traduzione in Kotlin di DetectionFunction e
+TempoTrackV2 della libreria QM DSP inclusa in Mixxx: Copyright 2008-2009 Matthew Davies, Centre for Digital Music,
+Queen Mary, University of London.
+Djing (https://github.com/marco90-cyber/Djing) - GPL-2.0-or-later: riconoscimento delle parti (analysis/TrackParts.kt).
+
 libsoxr (SoX Resampler Library) - Copyright (c) 2007-18 robs@users.sourceforge.net
 Licenza: GNU LGPL v2.1 o successiva (testo in app/src/main/cpp/soxr/LICENCE e COPYING.LGPL).
 Usata per il ricampionamento dell'uscita adattiva; sorgenti in app/src/main/cpp/soxr/.

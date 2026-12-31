@@ -67,10 +67,10 @@ class TrackAnalyzerTest {
     @Test
     fun hint_isRefinedButNotInvented() {
         val pcm = AutoMixSignals.dance(131.0, 60.0, 0.41)
-        val good = TrackAnalyzer.analyze(pcm, RATE, 0.0, dj = true, hintBpm = 130.2).grid!!
+        val good = TrackAnalyzer.read(pcm, RATE, 0.0, dj = true).at(130.2).grid!!
         assertEquals(131.0, good.bpm.toDouble(), 0.2)
         assertTrue(good.confidence >= 0.6f)
-        val wrong = TrackAnalyzer.analyze(pcm, RATE, 0.0, dj = true, hintBpm = 113.0).grid
+        val wrong = TrackAnalyzer.read(pcm, RATE, 0.0, dj = true).at(113.0).grid
         assertTrue("wrong ${wrong?.confidence}", (wrong?.confidence ?: 0f) < 0.6f)
     }
 

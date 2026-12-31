@@ -154,6 +154,81 @@ internal class PcmWindowDecoder(input: AnalysisInput) : Closeable {
         return Window(output.copyOf(written), rate / decimation, startUs / 1000.0)
     }
 
+    /**
+     * Per la forma d'onda: tra [fromMs] e [untilMs] decodifica solo [keepMs] ogni [everyMs] e dà a [onBlock] la somma
+     * dei quadrati, quanti campioni e dove cominciano. Un decodificatore solo, senza riaprirlo a ogni pezzo.
+     */
+    suspend fun energy(fromMs: Long, untilMs: Long, keepMs: Long, everyMs: Long, onBlock: (Double, Int, Double) -> Unit) {
+        val mime = format.getString(MediaFormat.KEY_MIME) ?: return
+        val codec = MediaCodec.createDecoderByType(mime)
+        try {
+            codec.configure(format, null, null, 0)
+            codec.start()
+            extractor.seekTo(fromMs * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            var float = false
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            var idle = 0
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                if (!inputDone) {
+                    while (extractor.sampleTime in 0 until untilMs * 1000 && (extractor.sampleTime / 1000 - fromMs).mod(everyMs) >= keepMs) extractor.advance()
+                    val index = codec.dequeueInputBuffer(if (idle == 0) 0L else CODEC_TIMEOUT_US)
+                    if (index >= 0) {
+                        val time = extractor.sampleTime
+                        val size = if (time < 0 || time >= untilMs * 1000) -1 else extractor.readSampleData(codec.getInputBuffer(index)!!, 0)
+                        if (size < 0) {
+                            codec.queueInputBuffer(index, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            codec.queueInputBuffer(index, 0, size, time, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val index = codec.dequeueOutputBuffer(info, if (inputDone) CODEC_TIMEOUT_US else 0L)
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    val changed = codec.outputFormat
+                    channels = changed.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    float = changed.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
+                        changed.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+                    continue
+                }
+                if (index < 0) {
+                    idle++
+                    if (inputDone && idle > MAX_IDLE_POLLS / 4) break
+                    continue
+                }
+                idle = 0
+                val buffer = codec.getOutputBuffer(index)!!.order(ByteOrder.nativeOrder())
+                buffer.position(info.offset)
+                buffer.limit(info.offset + info.size)
+                var sum = 0.0
+                var count = 0
+                // basta un campione ogni quattro
+                if (float) {
+                    val samples = buffer.asFloatBuffer()
+                    for (i in 0 until samples.remaining() step channels * 4) { val v = samples.get(i).toDouble(); sum += v * v; count++ }
+                } else {
+                    val samples = buffer.asShortBuffer()
+                    for (i in 0 until samples.remaining() step channels * 4) { val v = samples.get(i) / 32_768.0; sum += v * v; count++ }
+                }
+                if (count > 0) onBlock(sum, count, info.presentationTimeUs / 1000.0)
+                val last = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                codec.releaseOutputBuffer(index, false)
+                if (last) break
+            }
+            // MediaExtractor scambia un errore di rete per la fine del file
+            lastError?.let { if (!reachedEnd(untilMs)) throw IOException(it) }
+        } finally {
+            runCatching { codec.stop() }
+            runCatching { codec.release() }
+        }
+    }
+
+    private fun reachedEnd(untilMs: Long): Boolean = extractor.sampleTime >= untilMs * 1000
+
     override fun close() {
         runCatching { extractor.release() }
         runCatching { source.close() }
@@ -196,7 +271,7 @@ private class DataSourceMedia(private val input: AnalysisInput) : MediaDataSourc
                 Thread.currentThread().interrupt()
                 throw error
             }
-            readWhole(offset, buffer, bufferOffset, size)
+            readWhole(offset, buffer, bufferOffset, size).also { lastError = null }
         }
 
     private var retries = 0

@@ -104,9 +104,6 @@ class AcousticSignatureExtractor(
         }
     }
 
-    /** Un capo del brano: l'audio decodificato (circa 11 kHz) e la sua analisi. */
-    private class End(val audio: PcmWindowDecoder.Window, val analysis: WindowAnalysis)
-
     /** Solo per il log: distanza della cassa dalla griglia, da confrontare con quella misurata durante il passaggio. */
     private fun kickOffset(w: PcmWindowDecoder.Window, a: WindowAnalysis): String {
         val grid = a.grid ?: return "?"
@@ -118,33 +115,12 @@ class AcousticSignatureExtractor(
         return KickTiming.offsetMs(tap.onsetsSince(0L), grid)?.let { "%.0f".format(it) } ?: "?"
     }
 
-    private fun window(window: PcmWindowDecoder.Window, dj: Boolean, hintBpm: Double? = null): WindowAnalysis =
-        TrackAnalyzer.analyze(window.pcm, window.sampleRate, window.startMs, dj, hintBpm)
-
-    /**
-     * Inizio e fine dello stesso brano hanno quasi sempre lo stesso tempo: se uno è sicuro e l'altro no (o dice
-     * tutt'altro, 105 invece di 131), si rilegge il secondo col tempo del primo e si tiene se torna.
-     */
-    private fun agree(end: End?, other: End?, dj: Boolean, title: String): WindowAnalysis? {
-        val mine = end?.analysis ?: return null
-        val sure = other?.analysis?.grid?.takeIf { it.confidence >= 0.85f } ?: return mine
-        val own = mine.grid
-        val ownConfidence = own?.confidence ?: 0f
-        if (ownConfidence >= sure.confidence) return mine
-        if (own != null && ownConfidence >= 0.6f && kotlin.math.abs(own.bpm / sure.bpm - 1f) < 0.03f) return mine
-        val again = window(end.audio, dj, sure.bpm.toDouble())
-        val confidence = again.grid?.confidence ?: 0f
-        if (confidence < 0.6f || confidence < ownConfidence - 0.1f) return mine
-        AppLog.i(TAG, "'$title': ${own?.bpm ?: 0f} BPM corretti in ${again.grid?.bpm} (come l'altro capo del brano)")
-        return again
-    }
-
     private suspend fun analyze(key: String, track: PlayableTrack, input: AnalysisInput, windowMs: Long): AcousticSignature? {
         val started = System.currentTimeMillis()
         val durationMs = PcmWindowDecoder(input).use { it.durationMs }.takeIf { it > 0L } ?: track.durationMs ?: return null
         val dj = windowMs > WINDOW_MS
         val lastAttempt = (attempts[key] ?: 0) >= MAX_ATTEMPTS - 1
-        suspend fun read(name: String, from: Long): End? = PcmWindowDecoder(input).use { decoder ->
+        suspend fun read(name: String, from: Long): TrackAnalyzer.Reading? = PcmWindowDecoder(input).use { decoder ->
             val begun = System.currentTimeMillis()
             val decoded = decoder.decode(from, windowMs) ?: return null
             val got = (decoded.startMs - from + decoded.pcm.size * 1000.0 / decoded.sampleRate).toLong()
@@ -153,7 +129,7 @@ class AcousticSignatureExtractor(
             // un pezzetto non basta: meglio nessuna analisi che una sbagliata ricordata per sempre
             if (got < expected / 2) return null
             val read = System.currentTimeMillis()
-            End(decoded, window(decoded, dj)).also {
+            TrackAnalyzer.read(decoded.pcm, decoded.sampleRate, decoded.startMs, dj).also {
                 AppLog.i(TAG, "'${track.title}' $name: lettura ${read - begun} ms, calcolo ${System.currentTimeMillis() - read} ms, cassa a ${kickOffset(decoded, it.analysis)} ms dalla griglia")
             }
         }
@@ -168,11 +144,13 @@ class AcousticSignatureExtractor(
                 vocals.cancel()
                 null
             } else {
+                val both = TwoEnds.reconcile(introResult, outroResult)
+                both.note?.let { AppLog.i(TAG, "'${track.title}' inizio e fine confrontati: $it") }
                 AcousticSignature(
                     key = key,
                     durationMs = durationMs,
-                    intro = agree(introResult, outroResult, dj, track.title),
-                    outro = agree(outroResult, introResult, dj, track.title),
+                    intro = both.intro?.analysis,
+                    outro = both.outro?.analysis,
                     vocals = vocals.await(),
                 )
             }
