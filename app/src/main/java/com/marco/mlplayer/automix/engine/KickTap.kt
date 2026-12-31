@@ -7,8 +7,12 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLongArray
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.sin
 
 /**
  * Kick onsets in a deck's own playback media time, taken from the PCM the
@@ -139,9 +143,22 @@ object KickTiming {
             val raw = (us / 1000.0 - grid.downbeatMs) % beat
             val wrapped = (raw + beat) % beat
             if (wrapped > beat / 2) wrapped - beat else wrapped
-        }.sorted()
-        val median = offsets[offsets.size / 2]
-        val spread = offsets.map { abs(it - median) }.sorted()[offsets.size / 2]
-        return if (spread <= beat / 8) median else null
+        }
+        // i colpi vicini alla griglia sono le casse; quelli in mezzo, se ci sono, sono note di basso in levare
+        val near = offsets.filter { abs(it) <= beat / 6 }.sorted()
+        if (near.size >= MIN_KICKS && near.size * 5 >= offsets.size * 2) return near[near.size / 2]
+        // Sonara: attorno a mezzo battito i valori saltano da +metà a -metà; si misurano rispetto alla loro direzione media
+        val angle = atan2(offsets.sumOf { sin(2 * PI * it / beat) }, offsets.sumOf { cos(2 * PI * it / beat) })
+        val center = angle / (2 * PI) * beat
+        val around = offsets.map { wrap(it - center, beat) }.sorted()
+        val median = around[around.size / 2]
+        val spread = around.map { abs(it - median) }.sorted()[around.size / 2]
+        return if (spread <= beat / 8) wrap(center + median, beat) else null
+    }
+
+    /** [ms] riportato entro mezzo battito. */
+    fun wrap(ms: Double, beat: Double): Double {
+        val w = ((ms % beat) + beat) % beat
+        return if (w > beat / 2) w - beat else w
     }
 }

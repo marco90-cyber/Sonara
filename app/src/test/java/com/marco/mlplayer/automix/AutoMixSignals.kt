@@ -88,6 +88,32 @@ internal object AutoMixSignals {
         }
     }
 
+    /** Musica da ballo: cassa su ogni battito, rullante su 2 e 4 e un piatto in levare molto più brillante della cassa. */
+    fun dance(bpm: Double, seconds: Double, firstDownbeatS: Double, seed: Int = 3): FloatArray {
+        val out = FloatArray((seconds * RATE).toInt())
+        val random = Random(seed)
+        val beat = 60.0 / bpm
+        var k = -kotlin.math.floor(firstDownbeatS / beat).toInt()
+        while (firstDownbeatS + k * beat < seconds) {
+            val t = firstDownbeatS + k * beat
+            if (t >= 0) {
+                kick(out, t, 0.7, out.size)
+                if (Math.floorMod(k, 2) == 1) snare(out, t, 0.25, random, out.size)
+                var last = 0.0
+                val start = ((t + beat / 2) * RATE).toInt()
+                for (i in 0 until (0.14 * RATE).toInt()) {
+                    if (start + i >= out.size) break
+                    val n = random.nextDouble(-1.0, 1.0)
+                    out[start + i] += (0.25 * exp(-i.toDouble() / RATE / 0.05) * (n - last)).toFloat()
+                    last = n
+                }
+            }
+            k++
+        }
+        for (i in out.indices) out[i] += random.nextDouble(-0.004, 0.004).toFloat()
+        return out
+    }
+
     fun noise(seconds: Double, seed: Int = 7): FloatArray {
         val random = Random(seed)
         return FloatArray((seconds * RATE).toInt()) { (random.nextDouble(-0.3, 0.3)).toFloat() }

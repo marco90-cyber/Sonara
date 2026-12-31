@@ -55,6 +55,13 @@ class KickTapTest {
         val kicks = longArrayOf(1_012_000, 1_511_000, 2_013_000, 2_510_000, 3_012_000)
         val offset = KickTiming.offsetMs(kicks, grid)!!
         assertTrue("offset $offset", abs(offset - 12.0) <= 1.0)
+        // attorno a mezzo battito il segno salta: resta comunque una misura sola
+        val half = longArrayOf(1_249_000, 1_752_000, 2_248_000, 2_751_000, 3_250_000, 3_753_000)
+        assertTrue("half ${KickTiming.offsetMs(half, grid)}", abs(abs(KickTiming.offsetMs(half, grid)!!) - 250.0) <= 4.0)
+        // casse sulla griglia e note di basso in levare: contano le casse
+        val mixed = longArrayOf(1_010_000, 1_260_000, 1_511_000, 1_760_000, 2_012_000, 2_262_000, 2_510_000, 2_760_000)
+        assertTrue(abs(KickTiming.offsetMs(mixed, grid)!! - 11.0) <= 2.0)
+        assertEquals(-20.0, KickTiming.wrap(480.0, 500.0), 1e-9)
         // Scattered onsets are not evidence of a steady kick.
         assertNull(KickTiming.offsetMs(longArrayOf(1_000_000, 1_620_000, 2_130_000, 2_740_000, 3_010_000), grid))
         assertNull(KickTiming.offsetMs(longArrayOf(1_000_000, 1_500_000), grid))

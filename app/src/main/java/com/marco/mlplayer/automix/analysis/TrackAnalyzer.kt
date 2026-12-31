@@ -105,6 +105,11 @@ object TrackAnalyzer {
     private const val PHRASE_SPAN = 4
     private const val PHRASE_MIN_DB = 2.0
     private const val BAND_RANGE_DB = 48.0
+    /** Quanto deve essere più forte la cassa dall'altra parte per spostare la griglia di mezzo battito. */
+    private const val KICK_SIDE_RATIO = 1.3
+    private const val SECTION_BEATS = 8
+    private const val SECTION_WEIGHT = 1.5
+    private const val SNARE_WEIGHT = 1.0
 
     fun analyze(pcm: FloatArray, sampleRate: Int, startMs: Double, dj: Boolean = false): WindowAnalysis {
         val endMs = startMs + pcm.size * 1000.0 / sampleRate
@@ -118,7 +123,7 @@ object TrackAnalyzer {
         val audibleStart = level.firstAudible()?.let { frameCenterMs(it.toDouble()).toLong() }
         val audibleEnd = level.lastAudible()?.let { frameCenterMs(it.toDouble()).toLong() }
         val enough = pcm.size >= sampleRate * MIN_ANALYSIS_SECONDS
-        val grid = if (enough) fitGrid(onsets.novelty, onsets.bassNovelty, sampleRate.toDouble() / HOP, dj)?.let { fit ->
+        val grid = if (enough) fitGrid(onsets, sampleRate.toDouble() / HOP, dj)?.let { fit ->
             BeatGrid(
                 bpm = fit.bpm.toFloat(),
                 downbeatMs = onsetMs(fit.downbeatFrame),
@@ -156,7 +161,10 @@ object TrackAnalyzer {
         val rmsDb: FloatArray,
         /** Per frame: low (< 200 Hz), mid, high (> 2 kHz) linear energy. */
         val bandEnergy: Array<DoubleArray>,
-    )
+    ) {
+        /** Livello della banda bassa in dB. */
+        val bassDb: FloatArray by lazy { FloatArray(rmsDb.size) { (10.0 * log10(bandEnergy[0][it] + 1e-12)).toFloat() } }
+    }
 
     /** Downbeats where the 4 bars after differ from the 4 before by at least [PHRASE_MIN_DB]. */
     private fun phraseMarks(grid: BeatGrid, rmsDb: FloatArray, frameMs: (Double) -> Double): List<PhraseMark> {
@@ -278,15 +286,18 @@ object TrackAnalyzer {
      * 30 s, dove le pause senza battito pesano poco, poi si affina su tutta la
      * finestra: con un passo dello 0,1% su due minuti i battiti finirebbero fuori.
      */
-    private fun fitGrid(novelty: FloatArray, bass: FloatArray, framesPerSecond: Double, dj: Boolean): GridFit? {
-        if (novelty.size <= framesPerSecond * LONG_WINDOW_SECONDS) return fitSection(novelty, bass, framesPerSecond, dj)
+    private fun fitGrid(onsets: Onsets, framesPerSecond: Double, dj: Boolean): GridFit? {
+        val novelty = onsets.novelty
+        val bass = onsets.bassNovelty
+        val fallback = { fitSection(novelty, bass, framesPerSecond, dj, onsets) }
+        if (novelty.size <= framesPerSecond * LONG_WINDOW_SECONDS) return fallback()
         val length = (framesPerSecond * CHUNK_SECONDS).toInt()
         val fits = (0..novelty.size - length step length / 2).mapNotNull { from ->
             fitSection(novelty.copyOfRange(from, from + length), bass.copyOfRange(from, from + length), framesPerSecond, dj)
         }.filter { it.confidence >= 0.6 }.sortedBy { it.bpm }
-        val median = fits.getOrNull(fits.size / 2)?.bpm ?: return fitSection(novelty, bass, framesPerSecond, dj)
+        val median = fits.getOrNull(fits.size / 2)?.bpm ?: return fallback()
         val agreeing = fits.filter { abs(it.bpm / median - 1.0) <= 0.01 }
-        if (agreeing.size < 2) return fitSection(novelty, bass, framesPerSecond, dj)
+        if (agreeing.size < 2) return fallback()
         val coarse = 60.0 * framesPerSecond / agreeing.map { it.bpm }.average()
         var period = coarse
         var bestScore = -1.0
@@ -298,10 +309,12 @@ object TrackAnalyzer {
                 period = candidate
             }
         }
-        return gridAt(novelty, bass, framesPerSecond, period, agreeing.map { it.confidence }.average())
+        return gridAt(novelty, bass, framesPerSecond, period, agreeing.map { it.confidence }.average(), onsets)
     }
 
-    private fun fitSection(novelty: FloatArray, bass: FloatArray, framesPerSecond: Double, dj: Boolean): GridFit? {
+    private fun fitSection(
+        novelty: FloatArray, bass: FloatArray, framesPerSecond: Double, dj: Boolean, sections: Onsets? = null,
+    ): GridFit? {
         if (novelty.size < framesPerSecond * MIN_ANALYSIS_SECONDS || novelty.all { it == 0f }) return null
         val coarse = coarsePeriod(novelty, framesPerSecond, dj) ?: return null
         // Fine tempo: the comb that collects the most onset energy within +-3 %.
@@ -327,12 +340,14 @@ object TrackAnalyzer {
                 bestPeriod = period
             }
         }
-        return gridAt(novelty, bass, framesPerSecond, bestPeriod, null)
+        return gridAt(novelty, bass, framesPerSecond, notTwoThirds(bass, bestPeriod, framesPerSecond, dj), null, sections)
     }
 
     /** Griglia col periodo dato; [measured] è l'affidabilità già misurata sui pezzi. */
-    private fun gridAt(novelty: FloatArray, bass: FloatArray, framesPerSecond: Double, period: Double, measured: Double?): GridFit? {
-        val (phase, _) = bestPhase(novelty, period, 0, novelty.size)
+    private fun gridAt(
+        novelty: FloatArray, bass: FloatArray, framesPerSecond: Double, period: Double, measured: Double?, sections: Onsets?,
+    ): GridFit? {
+        val phase = kickPhase(novelty, bass, period)
         val beats = generateSequence(phase) { it + period }.takeWhile { it < novelty.size - 1 }.toList()
         if (beats.size < 16) return null
 
@@ -342,14 +357,16 @@ object TrackAnalyzer {
         val drift = abs(wrap(firstHalf - secondHalf, period))
         val stable = drift <= period * 0.08
         // Random onsets still put a +-1 frame hit near ~30 % of any grid.
-        var confidence = measured ?: ((beatHitRate(novelty, beats) - 0.3) / 0.6).coerceIn(0.0, 1.0)
+        var confidence = measured ?: run {
+            // il tempo è sicuro se torna regolare la cassa, oppure il piatto in levare, anche quando uno copre l'altro
+            val offBeats = beats.map { it + period / 2 }.filter { it < novelty.size - 1 }
+            val rate = maxOf(beatHitRate(novelty, beats), beatHitRate(novelty, offBeats), beatHitRate(bass, beats))
+            ((rate - 0.3) / 0.6).coerceIn(0.0, 1.0)
+        }
         if (!stable) confidence *= 0.5
 
         // Bar phase: the beat slot carrying the most kick energy starts the bar.
-        val slotScores = DoubleArray(BeatGrid.BEATS_PER_BAR)
-        beats.forEachIndexed { index, frame ->
-            slotScores[index % BeatGrid.BEATS_PER_BAR] += peakNear(bass, frame)
-        }
+        val slotScores = barScores(novelty, bass, beats, sections)
         val ranked = slotScores.indices.sortedByDescending { slotScores[it] }
         val top = slotScores[ranked[0]]
         val barConfidence = if (top <= 0.0) 0.0 else ((top - slotScores[ranked[1]]) / top).coerceIn(0.0, 1.0)
@@ -361,15 +378,143 @@ object TrackAnalyzer {
         )
     }
 
+    /**
+     * Sonara: nella musica da ballo il piatto in levare fa più «rumore» della cassa e il pettine si aggancia lì,
+     * mezzo battito fuori. Tra i due punti decide la banda della cassa; poi si affina sul colpo vero.
+     */
+    private fun kickPhase(novelty: FloatArray, bass: FloatArray, period: Double): Double {
+        val phase = bestPhase(novelty, period, 0, novelty.size).first
+        val other = (phase + period / 2) % period
+        val here = combPeak(bass, phase, period)
+        val there = combPeak(bass, other, period)
+        if (there <= here * KICK_SIDE_RATIO) return phase
+        var best = other
+        var bestScore = -1.0
+        var shift = -period / 8
+        while (shift <= period / 8) {
+            val candidate = (other + shift + period) % period
+            val score = comb(novelty, candidate, period)
+            if (score > bestScore) {
+                bestScore = score
+                best = candidate
+            }
+            shift += 0.5
+        }
+        return best
+    }
+
+    /**
+     * Cassa e piatto in levare tornano regolari anche ogni battito e mezzo, e il tempo può uscire 2/3 di quello vero.
+     * Solo col tempo giusto però ogni battito trova la cassa.
+     */
+    private fun notTwoThirds(bass: FloatArray, period: Double, framesPerSecond: Double, dj: Boolean): Double {
+        val shortest = 60.0 * framesPerSecond / (if (dj) DJ_MAX_BPM else MAX_BPM)
+        val longest = 60.0 * framesPerSecond / (if (dj) DJ_MIN_BPM else MIN_BPM)
+        val own = kickScore(bass, period)
+        val better = listOf(period * 2 / 3, period * 3 / 2).filter { it in shortest..longest }.maxByOrNull { kickScore(bass, it) } ?: return period
+        return if (kickScore(bass, better) > own * KICK_SIDE_RATIO) better else period
+    }
+
+    private fun kickScore(bass: FloatArray, period: Double): Double {
+        var best = 0.0
+        var phase = 0.0
+        while (phase < period) {
+            best = maxOf(best, combPeak(bass, phase, period))
+            phase += 1.0
+        }
+        return best
+    }
+
+    private fun comb(signal: FloatArray, phase: Double, period: Double): Double {
+        var sum = 0.0
+        var count = 0
+        var frame = phase
+        while (frame < signal.size - 1) {
+            sum += interpolate(signal, frame)
+            count++
+            frame += period
+        }
+        return if (count == 0) 0.0 else sum / count
+    }
+
+    private fun combPeak(signal: FloatArray, phase: Double, period: Double): Double {
+        var sum = 0.0
+        var count = 0
+        var frame = phase
+        while (frame < signal.size - 1) {
+            // il colpo in banda bassa può arrivare un paio di passi dopo l'attacco
+            sum += maxOf(peakNear(signal, frame), peakNear(signal, frame + 2))
+            count++
+            frame += period
+        }
+        return if (count == 0) 0.0 else sum / count
+    }
+
+    /**
+     * Punteggio di ognuno dei quattro battiti come inizio della battuta. Con la cassa su tutti i battiti l'accento
+     * non basta: contano anche il rullante (cade su 2 e 4) e i cambi di sezione (cadono sul primo battito).
+     */
+    private fun barScores(novelty: FloatArray, bass: FloatArray, beats: List<Double>, sections: Onsets?): DoubleArray {
+        val n = BeatGrid.BEATS_PER_BAR
+        val kick = DoubleArray(n)
+        val all = DoubleArray(n)
+        beats.forEachIndexed { index, frame ->
+            kick[index % n] += peakNear(bass, frame)
+            all[index % n] += peakNear(novelty, frame)
+        }
+        if (kick.max() <= 0.0) return kick
+        val change = DoubleArray(n)
+        if (sections != null) {
+            for (level in listOf(beatLevels(sections.rmsDb, beats), beatLevels(sections.bassDb, beats))) {
+                val shifts = DoubleArray(beats.size) { i ->
+                    if (i < SECTION_BEATS || i + SECTION_BEATS > beats.size) 0.0
+                    else abs(mean(level, i, i + SECTION_BEATS) - mean(level, i - SECTION_BEATS, i))
+                }
+                for (i in shifts.indices) {
+                    if (shifts[i] < PHRASE_MIN_DB) continue
+                    val around = maxOf(0, i - SECTION_BEATS / 2)..minOf(shifts.lastIndex, i + SECTION_BEATS / 2)
+                    if (around.all { shifts[it] <= shifts[i] }) change[i % n] += shifts[i]
+                }
+            }
+        }
+        val top = kick.max()
+        val loud = all.sum().coerceAtLeast(1e-9)
+        val changes = change.sum()
+        return DoubleArray(n) { s ->
+            val snare = (all[(s + 1) % n] + all[(s + 3) % n] - all[s] - all[(s + 2) % n]) / loud
+            (kick[s] / top + SNARE_WEIGHT * snare + (if (changes > 0) SECTION_WEIGHT * change[s] / changes else 0.0)).coerceAtLeast(0.0)
+        }
+    }
+
+    /** Livello medio in dB di ogni battito. */
+    private fun beatLevels(db: FloatArray, beats: List<Double>): DoubleArray = DoubleArray(beats.size) { i ->
+        val from = beats[i].toInt().coerceIn(0, db.lastIndex)
+        val until = (if (i + 1 < beats.size) beats[i + 1].toInt() else db.size).coerceIn(from + 1, db.size)
+        var power = 0.0
+        for (k in from until until) power += Math.pow(10.0, db[k].coerceAtLeast(-60f) / 10.0)
+        10.0 * log10(power / (until - from) + 1e-12)
+    }
+
+    private fun mean(values: DoubleArray, from: Int, until: Int): Double {
+        var sum = 0.0
+        for (i in from until until) sum += values[i]
+        return sum / (until - from)
+    }
+
     /** Autocorrelation peak under a log-normal tempo prior centred on 120 BPM (resolves half/double time). */
     private fun coarsePeriod(novelty: FloatArray, framesPerSecond: Double, dj: Boolean): Double? {
         val minLag = floor(60.0 * framesPerSecond / (if (dj) DJ_MAX_BPM else MAX_BPM)).toInt().coerceAtLeast(2)
         val maxLag = ceil(60.0 * framesPerSecond / (if (dj) DJ_MIN_BPM else MIN_BPM)).toInt()
         if (maxLag + 2 >= novelty.size) return null
         val weighted = DoubleArray(maxLag + 2)
+        // Sonara: i colpi durano un passo solo; senza allargarli un tempo che cade tra due passi interi perde
+        // contro uno sbagliato di 2/3 che ci cade giusto (138 BPM letti come 92).
+        val wide = FloatArray(novelty.size) { i ->
+            0.25f * novelty[maxOf(0, i - 1)] + 0.5f * novelty[i] + 0.25f * novelty[minOf(novelty.lastIndex, i + 1)]
+        }
         for (lag in minLag - 1..maxLag + 1) {
             var sum = 0.0
-            for (t in 0 until novelty.size - lag) sum += novelty[t] * novelty[t + lag]
+            for (t in 0 until wide.size - lag) sum += wide[t] * wide[t + lag]
             val bpm = 60.0 * framesPerSecond / lag
             val octaves = log2(bpm / (if (dj) 125.0 else 120.0))
             weighted[lag] = sum / (novelty.size - lag) * exp(-0.5 * octaves * octaves)

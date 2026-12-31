@@ -781,7 +781,8 @@ class DualDeckTransportCoordinator(
             val inGrid = plan.inGrid ?: return
             val inOffset = KickTiming.offsetMs(incomingKicks?.onsetsSince(0L), inGrid) ?: return
             val outOffset = KickTiming.offsetMs(outgoingKicks?.onsetsSince(0L), outGrid) ?: return
-            correctionMs = inOffset - outOffset * plan.tempoRatio
+            // al battito più vicino: mai uno spostamento di un battito intero
+            correctionMs = KickTiming.wrap(inOffset - outOffset * plan.tempoRatio, inGrid.beatMs)
             correctionKnown = true
             if (!loggedCorrection) {
                 loggedCorrection = true

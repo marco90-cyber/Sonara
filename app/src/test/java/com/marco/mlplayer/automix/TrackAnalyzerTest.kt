@@ -39,6 +39,19 @@ class TrackAnalyzerTest {
         assertTrue("last beat off by ${minOf(offset, grid.beatMs - offset)}ms", minOf(offset, grid.beatMs - offset) <= 40.0)
     }
 
+    /** Il piatto in levare fa più rumore della cassa: la griglia deve restare sulla cassa, non mezzo battito dopo. */
+    @Test
+    fun offBeatHats_doNotStealTheBeat() {
+        for ((dj, seconds) in listOf(false to 40.0, true to 60.0)) for (bpm in listOf(121.7, 128.0, 138.0)) {
+            val grid = requireNotNull(TrackAnalyzer.analyze(AutoMixSignals.dance(bpm, seconds, 0.41), RATE, 0.0, dj).grid) { "no grid" }
+            assertEquals(bpm, grid.bpm.toDouble(), bpm * 0.002)
+            assertTrue("confidence ${grid.confidence}", grid.confidence >= 0.6f)
+            val beat = 60_000.0 / bpm
+            val offset = ((grid.downbeatMs - 410.0) % beat + beat) % beat
+            assertTrue("$bpm: off by ${minOf(offset, beat - offset)}ms", minOf(offset, beat - offset) <= 30.0)
+        }
+    }
+
     /** Un errore di tempo piccolo si accumula: dopo 40 secondi la griglia deve essere ancora sulla cassa. */
     @Test
     fun normalWindow_staysOnTheBeatToTheEnd() {
