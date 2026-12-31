@@ -1,0 +1,6 @@
+41:> Task :app:compileDebugKotlin FAILED
+42:e: file:///home/runner/work/Sonara/Sonara/app/src/main/java/com/marco/mlplayer/yt/AutoFix.kt:75:29 Method 'contains' from ConcurrentHashMap might have unexpected semantics: it calls 'containsValue' instead of 'containsKey'. Use the explicit form of the call to 'containsKey'/'containsValue'/'contains' or cast the value to 'kotlin.collections.Map' instead. See https://youtrack.jetbrains.com/issue/KT-18053 for more details.
+47:* What went wrong:
+48:Execution failed for task ':app:compileDebugKotlin'.
+58:org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileDebugKotlin'.
+310:BUILD FAILED in 35s
