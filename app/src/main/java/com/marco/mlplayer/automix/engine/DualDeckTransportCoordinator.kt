@@ -261,6 +261,8 @@ class DualDeckTransportCoordinator(
         } else {
             plan
         }
+        // arrivati in ritardo si riparte dalla prossima battuta: bisogna aspettarla, non partire subito
+        if (tick.positionMs < runPlan.startOutAtMs()) return
         // A beat-locked deck starts where the outgoing song actually is, not where the tick expected it.
         val from = if (runPlan.beatLocked) runPlan.incomingTimeFor(tick.positionMs).coerceAtLeast(0L) else runPlan.cueInMs
         start(tick.primary, standby, runPlan, from)
@@ -388,7 +390,8 @@ class DualDeckTransportCoordinator(
             val progress = ((inPos - active.plan.cueInMs).toFloat() /
                 (active.plan.overlapMs * active.plan.tempoRatio)).coerceIn(0f, 1f)
             lock?.update(outgoing, incoming, progress)
-            val (outGain, inGain) = MixCurve.gains(progress, active.plan.shape)
+            val (outGain, curveIn) = MixCurve.gains(progress, active.plan.shape)
+            val inGain = curveIn * (lock?.audible() ?: 1f)
             val trim = level.correction(progress, if (outgoingDone) 0f else outGain, inGain)
             // Due brani moderni a 0 dBFS sommati superano il fondo scala e il mixer di Android taglia i picchi
             // (bassi e batteria distorti): a metà passaggio si lascia spazio, come il margine di un mixer DJ.
@@ -672,122 +675,64 @@ class DualDeckTransportCoordinator(
     }
 
     /**
-     * Keeps the incoming deck on the outgoing deck's beat. ExoPlayer positions
-     * on both decks follow their own audio clocks, so the gap between the
-     * expected and actual incoming position is the audible flam. A large gap
-     * is fixed by a seek while the incoming deck is still near silent; the
-     * rest by nudging its speed at most 1.5 %.
-     *
-     * The target is corrected by where each deck's kicks really land in its
-     * playback ([KickTap]) relative to its analysed grid, so a fixed offset
-     * between the analysis decode and playback (codec priming) cannot flam.
+     * Collega [BeatSync] ai due lettori: misura l'errore, applica salti e velocità. L'obiettivo si corregge con le
+     * casse sentite davvero ([KickTap]), se sono vicine alla griglia analizzata.
      */
-    private class PhaseLock(
+    private inner class PhaseLock(
         private val plan: MixPlan,
         private val outgoingKicks: KickTap?,
         private val incomingKicks: KickTap?,
     ) {
-        private var smoothed = 0.0
-        private var samples = 0
-        private var seeks = 0
+        private val inGrid = plan.inGrid
+        private val outGrid = plan.outGrid
+        private val beatMs = inGrid?.beatMs ?: 500.0
+        private val sync = BeatSync(beatMs, plan.tempoRatio.toDouble(), plan.overlapMs.toDouble(), seekLatencyMs)
         private var lastSpeed = plan.tempoRatio
-        private var givenUp = false
-        private var badSinceMs = 0L
-        /** How long a seek takes to become audible; learned from the first seek's miss. */
-        private var seekLatencyMs = 0.0
-        private var measuringSeek = false
         private var correctionMs = 0.0
-        private var loggedCorrection = false
-        private var correctionKnown = false
-        /** Dopo un seek si aspetta che il deck riparta davvero (rete, buffer) prima di misurare ancora. */
-        private var seekAtMs = 0L
-        private var awaitingSeek = false
-        private var startedMs = 0L
+        private var kicksState = "griglia"
         private var lastLogMs = 0L
 
-        fun reset() {
-            samples = 0
-        }
+        fun reset() = sync.reset()
+
+        /** Volume del brano in entrata finché non è a tempo. */
+        fun audible(): Float = sync.audible(SystemClock.elapsedRealtime())
 
         fun update(outgoing: ExoPlayer, incoming: ExoPlayer, progress: Float) {
-            if (givenUp || progress >= RELEASE_PROGRESS) {
+            if (progress >= RELEASE_PROGRESS) {
                 setSpeed(incoming, plan.tempoRatio)
                 return
             }
-            if (!incoming.isPlaying || !outgoing.isPlaying) {
-                samples = 0
-                return
-            }
-            val clock = SystemClock.elapsedRealtime()
-            if (startedMs == 0L) startedMs = clock
-            if (awaitingSeek) {
-                // currentPosition dopo un seek mostra già la meta: il vero ritardo si vede solo a deck ripartito
-                if (incoming.playbackState != Player.STATE_READY || clock - seekAtMs < SEEK_SETTLE_MS) {
-                    samples = 0
-                    return
-                }
-                awaitingSeek = false
-                samples = 0
-            }
             updateCorrection()
-            val error = incoming.currentPosition - plan.incomingTimeFor(outgoing.currentPosition) - correctionMs
-            smoothed = if (samples == 0) error else smoothed * 0.7 + error * 0.3
-            if (++samples < SETTLE_SAMPLES) return
-            // Senza i colpi di cassa reali l'errore è solo quello della griglia: aspetta di averli.
-            if (!correctionKnown && clock - startedMs < KICK_WAIT_MS) return
-            if (clock - lastLogMs > 2_000L) {
-                lastLogMs = clock
-                AppLog.i(TAG, "Sync: errore=${"%.0f".format(smoothed)}ms correzione=${"%.0f".format(correctionMs)}ms (${if (correctionKnown) "casse" else "griglia"}) seek=$seeks velocità=${"%.4f".format(lastSpeed)} avanzamento=${(progress * 100).toInt()}%")
-            }
-            if (measuringSeek) {
-                // The outgoing deck kept moving while the seek refilled: that delay shows as a lag.
-                measuringSeek = false
-                seekLatencyMs = (seekLatencyMs - smoothed / plan.tempoRatio).coerceIn(0.0, MAX_SEEK_LATENCY_MS)
-            }
             val now = SystemClock.elapsedRealtime()
-            val seekThreshold = if (progress < 0.08f) SEEK_THRESHOLD_MS else LATE_SEEK_THRESHOLD_MS
-            if (abs(smoothed) > seekThreshold && seeks < MAX_SEEKS && progress < SEEK_WINDOW_PROGRESS) {
-                seeks++
-                samples = 0
-                measuringSeek = true
-                awaitingSeek = true
-                seekAtMs = clock
-                val target = incoming.currentPosition - smoothed + seekLatencyMs * plan.tempoRatio
-                AppLog.i(TAG, "Sync: salto ${"%.0f".format(-smoothed)}ms (seek ${seeks}/$MAX_SEEKS)")
-                incoming.seekTo(target.toLong().coerceAtLeast(0L))
-                return
+            val playing = incoming.isPlaying && outgoing.isPlaying
+            val raw = incoming.currentPosition - plan.incomingTimeFor(outgoing.currentPosition) - correctionMs
+            val wasOpen = sync.open
+            val step = sync.step(now, raw, playing, progress)
+            step.seekByMs?.let {
+                AppLog.i(TAG, "Sync: salto ${"%.0f".format(it)}ms (${sync.seeks}, muto), errore=${"%.0f".format(sync.errorMs)}ms")
+                incoming.seekTo((incoming.currentPosition + it).toLong().coerceAtLeast(0L))
             }
-            if (abs(smoothed) > GIVE_UP_MS) {
-                if (badSinceMs == 0L) badSinceMs = now
-                if (now - badSinceMs > GIVE_UP_AFTER_MS) {
-                    Log.w(TAG, "Beat lock lost (${smoothed.toInt()}ms); continuing as a plain fade")
-                    AppLog.w(TAG, "Sync perso (${smoothed.toInt()}ms): prosegue come dissolvenza semplice")
-                    givenUp = true
-                }
-            } else {
-                badSinceMs = 0L
+            if (sync.open && !wasOpen) {
+                seekLatencyMs = sync.learnedLatencyMs
+                AppLog.i(TAG, "Sync: si sente, errore=${"%.0f".format(sync.errorMs)}ms dopo ${sync.seeks} salti")
             }
-            val correction = if (abs(smoothed) < DEADBAND_MS) 0.0 else (-smoothed / CORRECTION_HORIZON_MS).coerceIn(-MAX_NUDGE, MAX_NUDGE)
-            setSpeed(incoming, (plan.tempoRatio * (1.0 + correction)).toFloat())
+            setSpeed(incoming, step.speed.toFloat())
+            if (now - lastLogMs > 2_000L) {
+                lastLogMs = now
+                AppLog.i(TAG, "Sync: errore=${"%.0f".format(sync.errorMs)}ms correzione=${"%.0f".format(correctionMs)}ms ($kicksState) velocità=${"%.4f".format(lastSpeed)} avanzamento=${(progress * 100).toInt()}%")
+            }
         }
 
-        /**
-         * Incoming target shift: real incoming kicks sit [inOffset] after its
-         * grid beats, real outgoing kicks [outOffset] after theirs, so aligning
-         * real kicks moves the incoming target by inOffset - outOffset * ratio.
-         */
         private fun updateCorrection() {
-            val outGrid = plan.outGrid ?: return
-            val inGrid = plan.inGrid ?: return
-            val inOffset = KickTiming.offsetMs(incomingKicks?.onsetsSince(0L), inGrid) ?: return
-            val outOffset = KickTiming.offsetMs(outgoingKicks?.onsetsSince(0L), outGrid) ?: return
-            // al battito più vicino: mai uno spostamento di un battito intero
-            correctionMs = KickTiming.wrap(inOffset - outOffset * plan.tempoRatio, inGrid.beatMs)
-            correctionKnown = true
-            if (!loggedCorrection) {
-                loggedCorrection = true
-                AppLog.i(TAG, "Sync: correzione casse ${"%.1f".format(correctionMs)}ms (in=${"%.1f".format(inOffset)} out=${"%.1f".format(outOffset)})")
-                Log.i(TAG, "Live kick correction ${"%.1f".format(correctionMs)}ms (in=${"%.1f".format(inOffset)} out=${"%.1f".format(outOffset)})")
+            if (inGrid == null || outGrid == null) return
+            val inOffset = KickTiming.offsetMs(incomingKicks?.onsetsSince(0L), inGrid)
+            val outOffset = KickTiming.offsetMs(outgoingKicks?.onsetsSince(0L), outGrid)
+            val c = BeatSync.kickCorrection(inOffset, outOffset, inGrid.beatMs, outGrid.beatMs, plan.tempoRatio.toDouble())
+            if (c != null) {
+                correctionMs = c
+                kicksState = "casse"
+            } else if (inOffset != null && outOffset != null) {
+                kicksState = "casse lontane, in=${"%.0f".format(inOffset)} out=${"%.0f".format(outOffset)}"
             }
         }
 
@@ -796,28 +741,15 @@ class DualDeckTransportCoordinator(
             lastSpeed = speed
             runCatching { incoming.playbackParameters = PlaybackParameters(speed, 1f) }
         }
-
-        private companion object {
-            const val SETTLE_SAMPLES = 8
-            const val KICK_WAIT_MS = 2_600L
-            const val SEEK_THRESHOLD_MS = 14.0
-            const val MAX_SEEKS = 8
-            const val MAX_SEEK_LATENCY_MS = 1_500.0
-            const val SEEK_SETTLE_MS = 900L
-            const val LATE_SEEK_THRESHOLD_MS = 70.0
-            const val SEEK_WINDOW_PROGRESS = 0.5f
-            const val RELEASE_PROGRESS = 0.97f
-            const val DEADBAND_MS = 2.5
-            const val CORRECTION_HORIZON_MS = 900.0
-            const val MAX_NUDGE = 0.03
-            const val MIN_SPEED_STEP = 0.001f
-            const val GIVE_UP_MS = 120.0
-            const val GIVE_UP_AFTER_MS = 16_000L
-        }
     }
+
+    /** Ritardo dei salti misurato nell'ultimo passaggio. */
+    private var seekLatencyMs = BeatSync.DEFAULT_SEEK_LATENCY_MS
 
     companion object {
         private const val TAG = "AutoMix"
+        private const val RELEASE_PROGRESS = 0.97f
+        private const val MIN_SPEED_STEP = 0.001f
         private const val TICK_MS = 20L
         /** This close to the end analysis starts at once. */
         private const val LOOK_AHEAD_MS = 90_000L

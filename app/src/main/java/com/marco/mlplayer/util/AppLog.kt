@@ -31,7 +31,7 @@ object AppLog {
         File(context.filesDir, "mlplayer.log").delete()   // lo scrivevano le versioni vecchie, riga per riga, e nessuno lo leggeva
         i(
             "App",
-            "Sonara avviata - Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), " +
+            "Sonara ${com.marco.mlplayer.BuildConfig.VERSION_NAME} avviata - Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), " +
                 "${Build.MANUFACTURER} ${Build.MODEL}"
         )
     }
