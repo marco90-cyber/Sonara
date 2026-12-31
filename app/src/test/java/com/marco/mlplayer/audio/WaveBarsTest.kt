@@ -55,6 +55,27 @@ class WaveBarsTest {
         for (i in a.indices) assertEquals("barra $i", a[i], b[i], 0.12f)
     }
 
+    /** Quattro pezzi letti insieme, col primo pezzetto a tempo negativo come fa YouTube: nessuna barra resta vuota. */
+    @Test
+    fun fourPartsTogether_leaveNoHole() {
+        val duration = 177_000L
+        val w = WaveBars(duration)
+        val every = w.everyMs
+        val step = (duration / 4 / every + 1) * every
+        for (part in 0 until 4) {
+            val from = part * step
+            // il lettore riparte da un punto un po' prima
+            var ms = if (part == 0) -7L else from - 6_000
+            while (ms < minOf(from + step, duration)) {
+                if (WaveBars.wants(ms, from, every)) w.addEnergy(10.0, 240, maxOf(ms, 0L).toDouble())
+                ms += 20
+            }
+        }
+        val h = w.heights()
+        for (i in h.indices) assertTrue("barra $i vuota", h[i] > 0.5f)
+        assertTrue(WaveBars.wants(-7L, 0L, every))
+    }
+
     @Test
     fun everyBar_getsAtLeastOnePiece() {
         for (minutes in listOf(1, 3, 6, 19)) {

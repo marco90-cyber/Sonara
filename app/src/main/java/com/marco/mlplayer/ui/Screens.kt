@@ -64,6 +64,10 @@ fun AppEnv.playbackScreen(): MenuScreen = MenuScreen("Riproduzione") {
             "Modalità DJ", settings.autoMixDj,
             sub = "Passaggi a tempo di 64, 32 o 16 battute come nelle Extended Mix, BPM adattati fino al 20%, tonalità ignorata · usa più dati"
         ) { settings.autoMixDj = it } else null,
+        if (settings.autoMix && settings.autoMixDj) toggleItem(
+            "Effetti nei passaggi", settings.autoMixFx,
+            sub = "Eco, rullo e freno quando i due brani non si possono sovrapporre a lungo · spento, si usano solo miscela, filtro e dissolvenza"
+        ) { settings.autoMixFx = it } else null,
         if (settings.autoMix) MenuItem(
             "Durata del passaggio",
             sub = if (settings.autoMixDj) "In modalità DJ vale solo per le dissolvenze senza ritmo" else null,

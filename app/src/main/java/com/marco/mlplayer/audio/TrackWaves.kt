@@ -43,6 +43,10 @@ class TrackWaves(private val context: Context, private val settings: Settings, p
     private var ahead: Job? = null
     private var prepared = ""
 
+    init {
+        scope.launch(Dispatchers.IO) { File(context.cacheDir, "wave").deleteRecursively() }
+    }
+
     /** Le barre del brano; null se non ci sono (allora resta la barra semplice). */
     fun of(trackId: String): FloatArray? = wave?.takeIf { it.trackId == trackId }?.bars
 
@@ -106,7 +110,7 @@ class TrackWaves(private val context: Context, private val settings: Settings, p
 
     private fun sourceOf(t: Track) = if (t.uri.startsWith("yt:")) "yt:" + YtOverrides.target(t.uri.removePrefix("yt:")) else t.uri
 
-    private fun fileOf(source: String) = File(File(context.cacheDir, "wave"), source.replace(Regex("[^A-Za-z0-9_-]"), "_").takeLast(80))
+    private fun fileOf(source: String) = File(File(context.cacheDir, FOLDER), source.replace(Regex("[^A-Za-z0-9_-]"), "_").takeLast(80))
 
     private suspend fun load(t: Track, source: String, durationMs: Long) {
         val saved = withContext(Dispatchers.IO) { runCatching { WaveBars.fromBytes(fileOf(source).readBytes()) }.getOrNull() }
@@ -143,7 +147,7 @@ class TrackWaves(private val context: Context, private val settings: Settings, p
             (0 until PARTS).map { it * step }.filter { it < durationMs }.map { from ->
                 async(Dispatchers.IO) {
                     PcmWindowDecoder(AnalysisInput(factory, DataSpec.Builder().setUri(uri).build())).use { decoder ->
-                        decoder.energy(from, minOf(from + step, durationMs), WaveBars.KEEP_MS, every, bars::addEnergy)
+                        decoder.energy(from, minOf(from + step, durationMs), { WaveBars.wants(it, from, every) }, bars::addEnergy)
                     }
                 }
             }.awaitAll()
@@ -170,6 +174,8 @@ class TrackWaves(private val context: Context, private val settings: Settings, p
         const val WIFI = 1
         const val ALWAYS = 2
         private const val TAG = "Onda"
+        /** Cambia nome quando le onde salvate prima non sono più buone (nella 1.0.167 mancava l'inizio). */
+        private const val FOLDER = "wave2"
         private const val START_DELAY_MS = 600L
         private const val PREPARE_DELAY_MS = 5_000L
         private const val SHOW_EVERY_MS = 250L

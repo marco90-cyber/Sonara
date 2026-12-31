@@ -25,6 +25,18 @@ enum class TransitionStyle {
     PERCEPTUAL_FADE,
 }
 
+/** Il passaggio scelto guardando i due brani: come entra uno e come esce l'altro. */
+enum class MixMove(val label: String) {
+    BLEND("Miscela lunga"),
+    DROP("Cambio sul drop"),
+    FILTER("Uscita col filtro"),
+    ROLL("Rullo e stacco"),
+    ECHO("Uscita con l'eco"),
+    BRAKE("Freno"),
+    ENDING("Dopo il finale"),
+    FADE("Dissolvenza"),
+}
+
 /** How the two decks' levels move across a mix. */
 enum class MixShape {
     /** Constant-power crossfade. */
@@ -38,6 +50,10 @@ enum class MixShape {
     BASS_SWAP,
     /** The outgoing song keeps its level and ends on its own (cold endings). */
     HOLD_OUTGOING,
+    /** Il brano in entrata sale sotto, poi prende tutto in un colpo; quello che esce lo chiude il suo effetto. */
+    TAKEOVER,
+    /** Quello in entrata tace fino allo stacco, poi parte a pieno volume. */
+    CUT,
 }
 
 /** One deck as the mix view draws it. */
@@ -72,7 +88,10 @@ data class MixView(
     val bars: Int?,
     val style: TransitionStyle,
     val keyPair: String?,
-    /** Solo Sonara: perché il passaggio non è a tempo. */
+    val move: MixMove? = null,
+    /** A che punto del passaggio (0..1) cambia il brano che comanda. */
+    val pivot: Float = 0.5f,
+    /** Solo Sonara: il motivo della scelta, o perché il passaggio non è a tempo. */
     val note: String? = null,
 )
 

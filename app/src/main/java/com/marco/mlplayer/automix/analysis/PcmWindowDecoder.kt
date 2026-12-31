@@ -155,10 +155,11 @@ internal class PcmWindowDecoder(input: AnalysisInput) : Closeable {
     }
 
     /**
-     * Per la forma d'onda: tra [fromMs] e [untilMs] decodifica solo [keepMs] ogni [everyMs] e dà a [onBlock] la somma
-     * dei quadrati, quanti campioni e dove cominciano. Un decodificatore solo, senza riaprirlo a ogni pezzo.
+     * Per la forma d'onda: tra [fromMs] e [untilMs] decodifica solo i pezzetti che vuole [pick] (ne riceve il tempo in
+     * millisecondi) e dà a [onBlock] la somma dei quadrati, quanti campioni e dove cominciano. Un decodificatore solo,
+     * senza riaprirlo a ogni pezzo.
      */
-    suspend fun energy(fromMs: Long, untilMs: Long, keepMs: Long, everyMs: Long, onBlock: (Double, Int, Double) -> Unit) {
+    suspend fun energy(fromMs: Long, untilMs: Long, pick: (Long) -> Boolean, onBlock: (Double, Int, Double) -> Unit) {
         val mime = format.getString(MediaFormat.KEY_MIME) ?: return
         val codec = MediaCodec.createDecoderByType(mime)
         try {
@@ -173,16 +174,18 @@ internal class PcmWindowDecoder(input: AnalysisInput) : Closeable {
             while (true) {
                 currentCoroutineContext().ensureActive()
                 if (!inputDone) {
-                    while (extractor.sampleTime in 0 until untilMs * 1000 && (extractor.sampleTime / 1000 - fromMs).mod(everyMs) >= keepMs) extractor.advance()
+                    // la fine la dice sampleTrackIndex: il tempo del primo pezzetto può essere negativo (ritardo del codec)
+                    while (extractor.sampleTrackIndex >= 0 && extractor.sampleTime < untilMs * 1000 && !pick(extractor.sampleTime / 1000)) extractor.advance()
                     val index = codec.dequeueInputBuffer(if (idle == 0) 0L else CODEC_TIMEOUT_US)
                     if (index >= 0) {
                         val time = extractor.sampleTime
-                        val size = if (time < 0 || time >= untilMs * 1000) -1 else extractor.readSampleData(codec.getInputBuffer(index)!!, 0)
+                        val over = extractor.sampleTrackIndex < 0 || time >= untilMs * 1000
+                        val size = if (over) -1 else extractor.readSampleData(codec.getInputBuffer(index)!!, 0)
                         if (size < 0) {
                             codec.queueInputBuffer(index, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
-                            codec.queueInputBuffer(index, 0, size, time, 0)
+                            codec.queueInputBuffer(index, 0, size, time.coerceAtLeast(0L), 0)
                             extractor.advance()
                         }
                     }

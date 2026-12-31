@@ -284,7 +284,7 @@ class AudioEngine(
     }
 
     private fun syncAutoMix() {
-        autoMixPrefs.update(settings.autoMix, settings.autoMixSeconds, settings.autoMixBassSwap, settings.autoMixDj)
+        autoMixPrefs.update(settings.autoMix, settings.autoMixSeconds, settings.autoMixBassSwap, settings.autoMixDj, settings.autoMixFx)
         main.removeCallbacks(mixTick)
         main.post(mixTick)
     }
@@ -313,7 +313,7 @@ class AudioEngine(
 
     /** Un giro di AutoMix: prepara il deck in attesa e passa la situazione al motore. True se serve un passo fitto. */
     private fun mixStep(): Boolean {
-        autoMixPrefs.update(settings.autoMix, settings.autoMixSeconds, settings.autoMixBassSwap, settings.autoMixDj)
+        autoMixPrefs.update(settings.autoMix, settings.autoMixSeconds, settings.autoMixBassSwap, settings.autoMixDj, settings.autoMixFx)
         coordinator.setBaseVolume(settings.volume)
         coordinator.updateHardwareBypassState(
             settings.directOutput || settings.usbExclusive || settings.bitPerfect || Connect.active != null || player.pauseAtEndOfMediaItems

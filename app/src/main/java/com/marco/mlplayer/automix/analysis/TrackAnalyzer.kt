@@ -80,6 +80,19 @@ data class WindowAnalysis(
     val envelope: String = "",
 ) {
     fun envelope(): Envelope? = Envelope.decode(envelopeStart, envelope)
+
+    /** Il brano da [ms] per [spanMs] è pieno (bassi e medi vicini ai momenti più forti del pezzo), non solo più forte di prima. */
+    fun isFullAt(ms: Double, spanMs: Double): Boolean {
+        val from = ((ms - startMs) / BAND_COLUMN_MS).toInt().coerceIn(0, bands.size)
+        val to = ((ms + spanMs - startMs) / BAND_COLUMN_MS).toInt().coerceIn(from, bands.size)
+        // senza la forma d'onda non si può dire: ci si fida del cambio di livello
+        if (to - from < 5) return true
+        fun close(shift: Int, dropDb: Double): Boolean {
+            val loud = bands.map { it shr shift and 255 }.sorted()[(bands.size * 0.9).toInt().coerceAtMost(bands.lastIndex)]
+            return (from until to).sumOf { bands[it] shr shift and 255 } / (to - from).toDouble() >= loud - dropDb * 255 / 48
+        }
+        return close(16, 7.0) && close(8, 9.0)
+    }
 }
 
 @Serializable

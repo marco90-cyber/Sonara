@@ -16,6 +16,11 @@ data class DjFilter(val highPass: Boolean, val targetHz: Double, val q: Double) 
         get() = (if (highPass) "via i bassi" else "via gli alti") + " fino a ${targetHz.toInt()} Hz"
 
     companion object {
+        /** La salita prima di uno stacco: via i bassi, piano piano, fino al colpo. */
+        val RISER = DjFilter(highPass = true, targetHz = 900.0, q = 1.6)
+        /** Con tonalità lontane: restano solo piatti e aria, niente note. */
+        val THIN = DjFilter(highPass = true, targetHz = 2_600.0, q = 1.2)
+
         /** Bassi, medi e alti medi (0..1) tra [fromMs] e [toMs]; a metà se manca l'analisi. */
         private class Spectrum(val low: Double, val mid: Double, val high: Double)
 

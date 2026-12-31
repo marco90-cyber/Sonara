@@ -5,6 +5,7 @@ package com.marco.mlplayer.automix.engine
 import com.marco.mlplayer.automix.api.MixShape
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 
 object MixCurve {
@@ -18,27 +19,49 @@ object MixCurve {
     /** With the bass swapped only one deck carries the low end, where the biggest peaks live. */
     const val MAX_SUM_BASS_SWAP = 1.4f
 
-    /** Gains (outgoing, incoming) at progress [p] in 0..1. */
-    fun gains(p: Float, shape: MixShape): Pair<Float, Float> {
+    /** Nel cambio sul drop il brano nuovo resta un po' sotto finché non tocca a lui: così il drop si sente. */
+    private const val UNDER = 0.8f
+
+    /** Gains (outgoing, incoming) at progress [p] in 0..1. [pivot]: dove il comando passa al brano in entrata. */
+    fun gains(p: Float, shape: MixShape, pivot: Float = 0.5f): Pair<Float, Float> {
         val t = p.coerceIn(0f, 1f)
         val (outgoing, incoming) = when (shape) {
             MixShape.EQUAL_POWER -> cos(t * PI / 2).toFloat() to sin(t * PI / 2).toFloat()
             MixShape.HOLD_OUTGOING -> (1f - t * t * t * t) to sin(t * PI / 2).toFloat()
-            MixShape.BASS_SWAP -> if (t < 0.5f) {
-                1f to sin(t * PI).toFloat()
+            MixShape.BASS_SWAP -> if (t < pivot) {
+                1f to sin(t / pivot * PI / 2).toFloat()
             } else {
-                cos((t - 0.5f) * PI).toFloat() to 1f
+                cos((t - pivot) / (1f - pivot).coerceAtLeast(0.01f) * PI / 2).toFloat() to 1f
             }
+            // da qui in poi il brano in uscita lo spegne il suo effetto, non il volume
+            MixShape.TAKEOVER -> if (t < pivot) 1f to UNDER * sin(t / pivot * PI / 2).toFloat() else 1f to 1f
+            MixShape.CUT -> 1f to if (t < pivot) 0f else 1f
         }
-        val cap = if (shape == MixShape.BASS_SWAP) MAX_SUM_BASS_SWAP else MAX_SUM
-        val sum = incoming + outgoing
+        val cap = when (shape) {
+            MixShape.BASS_SWAP, MixShape.TAKEOVER -> MAX_SUM_BASS_SWAP
+            MixShape.CUT -> 2f
+            else -> MAX_SUM
+        }
+        // la coda dell'effetto è già bassa: non deve abbassare il brano nuovo
+        val sum = if (shape == MixShape.TAKEOVER && t >= pivot) 1f else incoming + outgoing
         val trim = if (sum > cap) cap / sum else 1f
         return outgoing * trim to incoming * trim
     }
 
+    /** Come [gains], ma per disegnarlo: il volume di chi esce comprende il suo effetto. */
+    fun heard(p: Float, shape: MixShape, pivot: Float): Pair<Float, Float> {
+        val (outgoing, incoming) = gains(p, shape, pivot)
+        if (shape != MixShape.TAKEOVER && shape != MixShape.CUT || p < pivot) return outgoing to incoming
+        // l'eco svanisce, il rullo si ferma sullo stacco
+        val left = 1f - (p - pivot) / (1f - pivot).coerceAtLeast(0.01f)
+        val tail = if (shape == MixShape.CUT && pivot > 0f) 0f else left.coerceIn(0f, 1f).pow(1.4f)
+        return tail to incoming
+    }
+
     /** Progress at which the incoming deck becomes the one the UI shows. */
-    fun handOverPoint(shape: MixShape): Float = when (shape) {
-        MixShape.EQUAL_POWER, MixShape.BASS_SWAP -> 0.5f
+    fun handOverPoint(shape: MixShape, pivot: Float = 0.5f): Float = when (shape) {
+        MixShape.EQUAL_POWER -> 0.5f
+        MixShape.BASS_SWAP, MixShape.TAKEOVER, MixShape.CUT -> pivot
         MixShape.HOLD_OUTGOING -> 0.85f
     }
 }

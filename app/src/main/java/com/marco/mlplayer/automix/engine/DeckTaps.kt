@@ -12,6 +12,7 @@ class DeckTaps {
     val eq = DeckEqStage()
     val kicks = KickTap()
     val envelope = EnvelopeTap()
+    val fx = DeckFx()
     val level = LevelMeter()
     val limiter = DeckLimiter()
 }

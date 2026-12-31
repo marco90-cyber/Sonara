@@ -332,7 +332,7 @@ private fun AutoMixPopupContent(
             (if (completedAtMs > 0L) (nowMs - completedAtMs).coerceIn(0L, POST_ROLL_MS) else 0L).toDouble()
         else -> progress.positionMs.toDouble()
     }
-    val kind = when (view.style) {
+    val kind = view.move?.label ?: when (view.style) {
         TransitionStyle.HARMONIC_BEATMIX -> "A tempo"
         TransitionStyle.SPECTRAL_SWEEP -> "Scambio di bassi"
         TransitionStyle.PERCEPTUAL_FADE -> "Dissolvenza morbida"

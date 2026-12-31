@@ -19,6 +19,7 @@ import com.marco.mlplayer.automix.api.AutoMixSettings
 import com.marco.mlplayer.automix.api.BlendPhase
 import com.marco.mlplayer.automix.api.DeckBlendTelemetry
 import com.marco.mlplayer.automix.api.MixDeckView
+import com.marco.mlplayer.automix.api.MixMove
 import com.marco.mlplayer.automix.api.MixShape
 import com.marco.mlplayer.automix.api.MixView
 import com.marco.mlplayer.automix.api.TransitionStyle
@@ -120,6 +121,9 @@ class DualDeckTransportCoordinator(
     private var tempoOwned: Pair<ExoPlayer, PlaybackParameters>? = null
     private var swapping = false
     private var armedTaps: DeckTaps? = null
+    /** L'effetto già passato al deck che esce, coi tempi corretti. */
+    private var armedFx: FxPlan? = null
+    private var lastMove: MixMove? = null
     /** The songs and analysis the current decision was made from, for the mix view. */
     private var planContext: PlanContext? = null
 
@@ -180,14 +184,17 @@ class DualDeckTransportCoordinator(
      * decides and cues just as well.
      */
     fun needsFineTicks(positionMs: Long): Boolean =
-        session != null || (decision as? MixPlan)?.let { positionMs >= it.startOutAtMs() - FINE_TICK_LEAD_MS } == true
+        session != null || (decision as? MixPlan)?.let {
+            positionMs >= minOf(it.startOutAtMs().toDouble(), it.fx?.atMs ?: Double.MAX_VALUE) - FINE_TICK_LEAD_MS
+        } == true
 
     /** Where the incoming deck starts: a beat-locked plan leads in silently to lock phase. */
     private fun MixPlan.startInMs(): Long =
         (cueInMs - (if (beatLocked) LOCK_LEAD_MS * tempoRatio else 0f).toLong()).coerceAtLeast(0L)
 
     /** Outgoing position at which [startInMs] must begin playing. */
-    private fun MixPlan.startOutAtMs(): Long = cueOutMs - ((cueInMs - startInMs()) / tempoRatio).toLong()
+    private fun MixPlan.startOutAtMs(): Long =
+        cueOutMs - ((cueInMs - startInMs()) / tempoRatio).toLong() - (if (shape == MixShape.CUT) START_LATENCY_MS else 0L)
 
     fun onTick(tick: Tick) {
         if (session != null) return
@@ -229,7 +236,8 @@ class DualDeckTransportCoordinator(
         val inSignature = analyzer.signature(inKey)
         // Mid-glide after a beatmix the deck runs at the matched tempo, not the user's.
         val userParameters = userParametersFor(tick.primary) ?: tick.primary.playbackParameters.settled()
-        val inputs = "${outSignature != null}|${inSignature != null}|${tick.durationMs / 1_000}|" +
+        val effects = settings.djMode && settings.effects && deckSink?.invoke(tick.primary) != null
+        val inputs = "${outSignature != null}|${inSignature != null}|${tick.durationMs / 1_000}|$effects|" +
             "${userParameters.speed}|${userParameters.pitch}"
         val settled = analyzer.isSettled(outKey) && analyzer.isSettled(inKey)
         if (inputs != decisionInputs && (settled || remaining <= DECIDE_BY_REMAINING_MS)) {
@@ -245,8 +253,11 @@ class DualDeckTransportCoordinator(
                     settings = settings,
                     userSpeed = userParameters.speed,
                     userPitch = userParameters.pitch,
+                    effects = effects,
+                    lastMove = lastMove,
                 ),
             ).also { logDecision(current, next, it) }
+            cancelFx()
             planContext = PlanContext(current, next, tick.durationMs, outSignature, inSignature)
             cuedStandbyFor = null
         }
@@ -262,8 +273,11 @@ class DualDeckTransportCoordinator(
             cuedStandbyFor = pair
             // The outgoing deck's kicks are measured ahead of the mix; the
             // incoming one's during the silent lock-in.
-            if (plan.beatLocked) armedTaps = deckSink?.invoke(tick.primary)?.also { it.kicks.enabled = true; it.envelope.enabled = true }
+            if (plan.beatLocked || plan.fx != null) {
+                armedTaps = deckSink?.invoke(tick.primary)?.also { it.kicks.enabled = true; it.envelope.enabled = true }
+            }
         }
+        plan.fx?.let { prepareFx(it, plan, tick.positionMs, standby.playbackState == Player.STATE_READY) }
         if (transportPaused || !tick.primary.playWhenReady || standby.playbackState != Player.STATE_READY) return
         if (tick.positionMs < plan.startOutAtMs()) return
         val runPlan = if (tick.positionMs > plan.cueOutMs + LATE_START_TOLERANCE_MS) {
@@ -279,11 +293,69 @@ class DualDeckTransportCoordinator(
     }
 
     /**
+     * Passa l'effetto al deck che esce qualche secondo prima (deve sentire il battito da ripetere), spostato di quanto
+     * il suono vero è avanti o indietro rispetto alla posizione dichiarata. Se il brano dopo non è pronto non si fa:
+     * finito l'effetto resterebbe il silenzio.
+     */
+    private fun prepareFx(fx: FxPlan, plan: MixPlan, positionMs: Long, nextReady: Boolean) {
+        val taps = armedTaps ?: return
+        val left = fx.atMs - positionMs
+        if (armedFx != null) {
+            if (!nextReady && left < FX_LAST_CALL_MS) {
+                AppLog.w(TAG, "${plan.move.label}: il brano dopo non è pronto, niente effetto")
+                cancelFx()
+                decision = plan.plain()
+            }
+            return
+        }
+        if (left > FX_LEAD_MS) return
+        if (!nextReady || left < FX_LAST_CALL_MS) {
+            if (left < FX_LAST_CALL_MS) decision = plan.plain()
+            return
+        }
+        armFx(taps, fx, plan)
+    }
+
+    private fun armFx(taps: DeckTaps, fx: FxPlan, plan: MixPlan) {
+        val shift = planContext?.outgoingSignature?.outro?.envelope()?.let { envelope ->
+            taps.envelope.latest()?.let { TimeShift.measure(envelope, it) }
+        } ?: 0.0
+        val real = fx.copy(atMs = fx.atMs + shift)
+        armedFx = real
+        taps.fx.schedule(real)
+        // la rincorsa: i bassi se ne vanno mentre il rullo accelera
+        if (fx.kind == FxPlan.Kind.ROLL && plan.outFilter != null) {
+            taps.eq.schedule(
+                bass = null, treble = null,
+                sweep = EqAutomation((real.atMs * 1000).toLong(), 1f, 0f, (real.lengthMs * 1000).toLong()), filter = plan.outFilter,
+            )
+        }
+        AppLog.i(TAG, "${plan.move.label}: ${fx.kind} a ${real.atMs.toLong()} ms (suono spostato di ${"%.0f".format(shift)} ms)")
+    }
+
+    private fun cancelFx() {
+        if (armedFx == null) return
+        armedFx = null
+        armedTaps?.run { fx.clear(); eq.restore() }
+    }
+
+    /** Lo stesso passaggio senza effetti: quello che esce si abbassa col volume. */
+    private fun MixPlan.plain(): MixPlan = when (move) {
+        MixMove.DROP -> copy(shape = MixShape.BASS_SWAP, fx = null, move = MixMove.BLEND, why = null)
+        else -> copy(
+            cueOutMs = (endOutMs - PLAIN_FADE_MS).coerceAtLeast(0L), overlapMs = PLAIN_FADE_MS, shape = MixShape.EQUAL_POWER,
+            style = TransitionStyle.PERCEPTUAL_FADE, beatLocked = false, tempoRatio = 1f, pivot = 0.5f, bars = null,
+            outFilter = null, inFilter = null, fx = null, move = MixMove.FADE, why = null,
+        )
+    }
+
+    /**
      * Sonara: arrivati in ritardo ma con almeno 4 battute davanti, si resta a
      * tempo partendo dalla prossima battuta invece di ripiegare sulla dissolvenza.
      */
     private fun shorterBeatmix(plan: MixPlan, positionMs: Long): MixPlan? {
-        val grid = plan.outGrid?.takeIf { plan.beatLocked } ?: return null
+        // lo stacco non si accorcia: è già corto
+        val grid = plan.outGrid?.takeIf { plan.beatLocked && plan.shape != MixShape.CUT } ?: return null
         val cueOut = grid.downbeatAtOrAfter(positionMs + LATE_LEAD_MS.toDouble())
         val bars = ((plan.endOutMs - cueOut) / grid.barMs + 0.05).toInt()
         if (bars < LATE_MIN_BARS) return null
@@ -293,13 +365,20 @@ class DualDeckTransportCoordinator(
             overlapMs = overlap.toLong(),
             bassSwapAtMs = plan.bassSwapAtMs?.let { (cueOut + bars / 2 * grid.barMs).toLong() },
             bars = bars,
+            shape = if (plan.shape == MixShape.TAKEOVER) MixShape.BASS_SWAP else plan.shape,
+            pivot = 0.5f,
+            fx = null,
+            move = MixMove.BLEND,
+            why = null,
         )
     }
 
     /** The user landed inside or past the window (seek, late resolve): a short clean fade from here. */
     private fun latePlan(plan: MixPlan, positionMs: Long): MixPlan? {
         val left = plan.endOutMs - positionMs
-        if (left < MIN_LATE_FADE_MS) return null
+        if (left < MIN_LATE_FADE_MS && plan.fx == null) return null
+        // l'effetto era pensato per un altro punto
+        cancelFx()
         shorterBeatmix(plan, positionMs)?.let {
             decision = it
             return it
@@ -307,7 +386,7 @@ class DualDeckTransportCoordinator(
         val late = MixPlan(
             cueOutMs = positionMs,
             cueInMs = plan.cueInMs,
-            overlapMs = minOf(left, LATE_FADE_MS),
+            overlapMs = minOf(left, LATE_FADE_MS).coerceAtLeast(MIN_LATE_FADE_MS / 2),
             shape = MixShape.EQUAL_POWER,
             style = TransitionStyle.PERCEPTUAL_FADE,
         )
@@ -320,25 +399,26 @@ class DualDeckTransportCoordinator(
         val userParameters = outgoing.playbackParameters.settled()
         val outSink = deckSink?.invoke(outgoing)
         val inSink = deckSink?.invoke(incoming)
-        incoming.volume = 0f
+        // con l'eco il brano nuovo parte subito a pieno volume: partendo da zero si perderebbe il primo colpo
+        incoming.volume = if (plan.shape == MixShape.CUT && plan.pivot == 0f) baseVolume else 0f
         if (abs(incoming.currentPosition - startIn) > CUE_TOLERANCE_MS) incoming.seekTo(startIn)
         incoming.playbackParameters = if (plan.beatLocked) PlaybackParameters(plan.tempoRatio, 1f) else userParameters
         val swapAt = plan.bassSwapAtMs
         val rampUs = plan.bassSwapRampMs * 1000
         val swapInUs = swapAt?.let { plan.incomingTimeFor(it) * 1000 }
-        if (swapAt != null || plan.outFilter != null) {
+        // nel rullo il filtro è già partito con l'effetto
+        if (plan.shape != MixShape.CUT && (swapAt != null || plan.outFilter != null)) {
             outSink?.eq?.schedule(
                 bass = swapAt?.let { EqAutomation(it * 1000, 1f, 0f, rampUs) },
                 treble = null,
-                sweep = plan.outFilter?.let { EqAutomation(plan.cueOutMs * 1000, 1f, 0f, plan.overlapMs * 600) },
+                sweep = plan.sweepOut(),
                 filter = plan.outFilter,
             )
         }
         if (swapInUs != null || plan.inFilter != null) {
             // The incoming song enters on its mids: highs open over the first
             // half, the bass arrives on the swap downbeat.
-            val trebleOpens = plan.shape == MixShape.BASS_SWAP
-            val openUs = (plan.overlapMs * plan.tempoRatio * 600).toLong()
+            val trebleOpens = plan.shape == MixShape.BASS_SWAP || plan.shape == MixShape.TAKEOVER
             inSink?.eq?.schedule(
                 bass = swapInUs?.let { EqAutomation(it, 0f, 1f, (rampUs * plan.tempoRatio).toLong()) },
                 treble = if (swapInUs != null && trebleOpens) {
@@ -346,7 +426,7 @@ class DualDeckTransportCoordinator(
                 } else {
                     null
                 },
-                sweep = plan.inFilter?.let { EqAutomation(plan.cueInMs * 1000, 0f, 1f, openUs.coerceAtLeast(1L)) },
+                sweep = plan.sweepIn(),
                 filter = plan.inFilter,
             )
         }
@@ -404,12 +484,24 @@ class DualDeckTransportCoordinator(
             val progress = ((inPos - active.plan.cueInMs).toFloat() /
                 (active.plan.overlapMs * active.plan.tempoRatio)).coerceIn(0f, 1f)
             lock?.update(outgoing, incoming, progress)
-            val (outGain, curveIn) = MixCurve.gains(progress, active.plan.shape)
-            val inGain = curveIn * (lock?.audible() ?: 1f)
-            val trim = level.correction(progress, if (outgoingDone) 0f else outGain, inGain)
+            // l'effetto del drop arriva a passaggio cominciato da un pezzo
+            val fx = active.plan.fx
+            if (fx != null && armedFx == null && active.outgoingTaps != null && fx.atMs - outgoing.currentPosition <= FX_LEAD_MS) {
+                armFx(active.outgoingTaps, fx, active.plan)
+            }
+            val shape = active.plan.shape
+            // un giro prima, se no il primo colpo dopo lo stacco comincia tagliato
+            val ahead = if (shape == MixShape.CUT) CUT_AHEAD_MS / active.plan.overlapMs else 0f
+            val (outCurve, curveIn) = MixCurve.gains(progress + ahead, shape, active.plan.pivot)
+            // chi esce lo chiude il suo effetto; se per qualche motivo non c'è, lo chiude il volume
+            val outGain = if (fx != null && armedFx == null && progress >= active.plan.pivot) 0f else outCurve
+            // allo stacco il brano nuovo deve esserci comunque
+            val inGain = curveIn * (if (shape == MixShape.CUT) 1f else lock?.audible() ?: 1f)
+            val steady = shape == MixShape.CUT || shape == MixShape.TAKEOVER
+            val trim = if (steady) 1f else level.correction(progress, if (outgoingDone) 0f else outGain, inGain)
             // Due brani moderni a 0 dBFS sommati superano il fondo scala e il mixer di Android taglia i picchi
             // (bassi e batteria distorti): a metà passaggio si lascia spazio, come il margine di un mixer DJ.
-            val headroom = if (active.plan.shape == MixShape.HOLD_OUTGOING) 1f
+            val headroom = if (shape == MixShape.HOLD_OUTGOING || shape == MixShape.CUT) 1f
                 else 1f - HEADROOM_DIP * sin(progress * PI.toFloat())
             outgoing.volume = if (outgoingDone) 0f else (outGain * trim * headroom * baseVolume).coerceAtMost(1f)
             incoming.volume = (inGain * trim * headroom * baseVolume).coerceAtMost(1f)
@@ -418,7 +510,7 @@ class DualDeckTransportCoordinator(
             active.outgoingTaps?.limiter?.ceiling = ceiling
             active.incomingTaps?.limiter?.ceiling = ceiling
             _telemetry.update { it.copy(blendProgress = progress) }
-            if (!active.handedOver && (progress >= MixCurve.handOverPoint(active.plan.shape) || outgoingDone)) {
+            if (!active.handedOver && (progress >= MixCurve.handOverPoint(shape, active.plan.pivot) || outgoingDone)) {
                 handOver(active)
             }
             // A deck that never starts must not hold the queue forever.
@@ -430,6 +522,7 @@ class DualDeckTransportCoordinator(
 
     private fun handOver(active: Session) {
         active.handedOver = true
+        lastMove = active.plan.move
         swapping = true
         try {
             onPerformDeckSwap?.invoke(active.outgoing, active.incoming)
@@ -503,6 +596,7 @@ class DualDeckTransportCoordinator(
         for (taps in listOfNotNull(active.outgoingTaps, active.incomingTaps)) {
             taps.kicks.enabled = false
             taps.envelope.enabled = false
+            taps.fx.clear()
             taps.level.enabled = false
             taps.limiter.enabled = false
         }
@@ -563,6 +657,7 @@ class DualDeckTransportCoordinator(
     }
 
     private fun resetPlan(keepTelemetry: Boolean = false) {
+        if (session == null) cancelFx()
         armedTaps?.run { kicks.enabled = false; envelope.enabled = false }
         armedTaps = null
         pairKey = null
@@ -609,8 +704,11 @@ class DualDeckTransportCoordinator(
             bars = plan.bars,
             style = plan.style,
             keyPair = plan.keyPair,
+            move = plan.move,
+            pivot = plan.pivot,
             note = listOfNotNull(
-                if (plan.beatLocked) null else noBeatmixReason(context.outgoingSignature, context.incomingSignature),
+                plan.why?.replaceFirstChar { it.uppercase() }
+                    ?: if (plan.beatLocked) null else noBeatmixReason(context.outgoingSignature, context.incomingSignature),
                 plan.outFilter?.let { "Filtro DJ in uscita: ${it.label}" },
                 plan.inFilter?.let { "Filtro DJ in entrata: ${it.label}" },
             ).joinToString("\n").ifEmpty { null },
@@ -644,7 +742,7 @@ class DualDeckTransportCoordinator(
     }
 
     private fun describe(plan: MixPlan) =
-        "${plan.style} ${plan.shape} out=${plan.cueOutMs}ms in=${plan.cueInMs}ms len=${plan.overlapMs}ms " +
+        "[${plan.move.label}${plan.why?.let { ": $it" } ?: ""}] ${plan.style} ${plan.shape} out=${plan.cueOutMs}ms in=${plan.cueInMs}ms len=${plan.overlapMs}ms " +
             "tempo=${plan.tempoRatio} bpm=${plan.bpm} keys=${plan.keyPair} bassSwap=${plan.bassSwapAtMs} " +
             "vocalSafe=${plan.vocalSafe} bars=${plan.bars} filtro=${plan.outFilter?.label} / ${plan.inFilter?.label}"
 
@@ -711,7 +809,8 @@ class DualDeckTransportCoordinator(
         fun audible(): Float = sync.audible(SystemClock.elapsedRealtime())
 
         fun update(outgoing: ExoPlayer, incoming: ExoPlayer, progress: Float) {
-            if (progress >= RELEASE_PROGRESS) {
+            // dopo lo stacco chi usciva tace: non c'è più niente da seguire
+            if (progress >= if (plan.shape == MixShape.CUT) plan.pivot else RELEASE_PROGRESS) {
                 setSpeed(incoming, plan.tempoRatio)
                 return
             }
@@ -795,6 +894,13 @@ class DualDeckTransportCoordinator(
         private const val LATE_FADE_MS = 6_000L
         private const val LATE_LEAD_MS = 1_500L
         private const val LATE_MIN_BARS = 4
+        /** Quanto ci mette un deck già pronto a farsi sentire. */
+        private const val START_LATENCY_MS = 60L
+        private const val CUT_AHEAD_MS = 25f
+        /** L'effetto si prepara qualche secondo prima; sotto l'ultimo istante utile l'audio è già nel buffer dell'uscita. */
+        private const val FX_LEAD_MS = 9_000.0
+        private const val FX_LAST_CALL_MS = 1_500.0
+        private const val PLAIN_FADE_MS = 4_000L
         private const val WATCHDOG_SLACK_MS = 20_000L
         private const val COMPLETED_BADGE_MS = 1_500L
         private const val GLIDE_STEPS = 40

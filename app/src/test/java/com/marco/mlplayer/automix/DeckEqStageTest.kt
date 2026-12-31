@@ -112,7 +112,7 @@ class DeckEqStageTest {
 
     @Test
     fun mixCurve_neverOverloadsAndEndsClean() {
-        for (shape in MixShape.values()) {
+        for (shape in listOf(MixShape.EQUAL_POWER, MixShape.BASS_SWAP, MixShape.HOLD_OUTGOING)) {
             val (out0, in0) = MixCurve.gains(0f, shape)
             val (out1, in1) = MixCurve.gains(1f, shape)
             assertEquals(1f, out0, 1e-6f)
@@ -128,5 +128,21 @@ class DeckEqStageTest {
                 lastIn = i
             }
         }
+    }
+
+    /** Sul drop e nello stacco il brano nuovo prende tutto in un colpo; quello vecchio lo chiude il suo effetto. */
+    @Test
+    fun takeoverAndCut_openOnThePivot() {
+        for (shape in listOf(MixShape.TAKEOVER, MixShape.CUT)) {
+            assertEquals(0f, MixCurve.gains(0f, shape, 0.8f).second, 1e-6f)
+            assertTrue(MixCurve.gains(0.79f, shape, 0.8f).second < 0.85f)
+            assertEquals(1f, MixCurve.gains(0.8f, shape, 0.8f).second, 1e-6f)
+            assertEquals(1f, MixCurve.gains(1f, shape, 0.8f).second, 1e-6f)
+        }
+        assertEquals(1f, MixCurve.gains(0f, MixShape.CUT, 0f).second, 1e-6f)
+        // lo scambio dei bassi segue il punto scelto
+        val (o, i) = MixCurve.gains(0.7f, MixShape.BASS_SWAP, 0.7f)
+        assertEquals(o, i, 1e-5f)
+        assertEquals(0f, MixCurve.gains(1f, MixShape.BASS_SWAP, 0.7f).first, 1e-5f)
     }
 }

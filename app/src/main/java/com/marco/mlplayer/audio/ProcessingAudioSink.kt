@@ -256,6 +256,7 @@ class ProcessingAudioSink(
                 // prima dell'equalizzatore: anche un brano entrato senza bassi mostra i colpi di cassa
                 autoMixTaps.kicks.process(ready, outChannels, outRate, mediaUs)
                 autoMixTaps.envelope.process(ready, outChannels, outRate, mediaUs)
+                autoMixTaps.fx.process(ready, outChannels, outRate, mediaUs)
                 autoMixTaps.eq.process(ready, outChannels, outRate, mediaUs)
                 autoMixTaps.level.process(ready, outChannels, outRate)
                 autoMixTaps.limiter.process(ready, outChannels, outRate)

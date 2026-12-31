@@ -302,7 +302,7 @@ private fun DrawScope.drawMix(view: MixView) {
         val path = Path()
         for (step in 0..96) {
             val p = step / 96f
-            val gains = MixCurve.gains(p, view.shape)
+            val gains = MixCurve.heard(p, view.shape, view.pivot)
             val gain = if (outgoing) gains.first else gains.second
             val px = plot.boxLeft + boxWidth * p
             val py = laneTop + plot.laneHeight - gain * (plot.laneHeight - 4.dp.toPx())
@@ -331,7 +331,7 @@ private fun DrawScope.drawPlayhead(view: MixView, playheadMs: Double) {
     if (playheadMs < view.cueOutMs || playheadMs > mixEnd) return
     // A dot rides each fade curve in step with the playhead.
     val p = ((playheadMs - view.cueOutMs) / view.overlapMs).toFloat()
-    val gains = MixCurve.gains(p, view.shape)
+    val gains = MixCurve.heard(p, view.shape, view.pivot)
     for ((laneTop, gain, color) in listOf(
         Triple(plot.top, gains.first, LevelColor),
         Triple(plot.lowerTop, gains.second, CueColor),

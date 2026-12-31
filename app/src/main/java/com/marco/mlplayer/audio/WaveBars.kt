@@ -53,6 +53,18 @@ class WaveBars(private val durationMs: Long, private val count: Int = COUNT) {
         /** Quanto dura un assaggio: circa un battito, così ogni barra comprende una cassa. */
         const val KEEP_MS = 480L
 
+        /**
+         * Il pezzetto a [timeMs] serve al tratto che comincia a [fromMs]? Il primo del brano può avere un tempo di poco
+         * negativo; quelli molto prima del tratto (il lettore riparte sempre da un punto un po' indietro) no.
+         */
+        fun wants(timeMs: Long, fromMs: Long, everyMs: Long): Boolean {
+            val at = timeMs - fromMs
+            return if (at < 0) at >= -WARM_UP_MS else at % everyMs < KEEP_MS
+        }
+
+        /** Il decodificatore ha bisogno di qualche pezzetto per partire. */
+        private const val WARM_UP_MS = 80L
+
         fun toBytes(h: FloatArray) = ByteArray(h.size) { (h[it].coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte() }
         fun fromBytes(b: ByteArray): FloatArray? =
             if (b.size != COUNT) null else FloatArray(COUNT) { (b[it].toInt() and 0xFF) / 255f }
