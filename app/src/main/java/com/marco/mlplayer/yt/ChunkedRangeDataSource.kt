@@ -151,6 +151,11 @@ class ChunkedRangeDataSource(
             upstream.open(dataSpec)
         } catch (error: Exception) {
             closeChunk()
+            // link rifiutato: chi riprova ne deve chiedere uno nuovo, non ripetere lo stesso
+            if (error is HttpDataSource.InvalidResponseCodeException && error.responseCode == 403) {
+                AppLog.w("Rete", "YouTube ha rifiutato il link (403) al byte ${dataSpec.position}: ne chiedo uno nuovo")
+                Yt.forgetUrl(dataSpec.uri.toString())
+            }
             throw error
         }
     }

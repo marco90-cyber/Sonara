@@ -11,7 +11,7 @@ import java.io.File
 import java.security.MessageDigest
 
 /** Bump when analysis output changes meaning: older files are then ignored, never misread. */
-const val ANALYSIS_VERSION = 12
+const val ANALYSIS_VERSION = 13
 
 @Serializable
 data class VocalSpan(val startMs: Long, val endMs: Long)
@@ -64,6 +64,8 @@ class AcousticSignatureStore(private val directory: File) {
         runCatching {
             directory.mkdirs()
             fileFor(signature.key).writeText(json.encodeToString(signature))
+            // circa 40 KB a brano: restano i più recenti
+            directory.listFiles()?.takeIf { it.size > MAX_FILES }?.sortedBy { it.lastModified() }?.dropLast(MAX_FILES * 3 / 4)?.forEach { it.delete() }
         }.onFailure { Log.w(TAG, "Could not persist analysis for ${signature.key}", it) }
     }
 
@@ -74,5 +76,6 @@ class AcousticSignatureStore(private val directory: File) {
 
     private companion object {
         const val TAG = "AutoMixAnalysis"
+        const val MAX_FILES = 400
     }
 }

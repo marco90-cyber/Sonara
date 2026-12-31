@@ -11,6 +11,7 @@ import kotlin.math.exp
 class DeckTaps {
     val eq = DeckEqStage()
     val kicks = KickTap()
+    val envelope = EnvelopeTap()
     val level = LevelMeter()
     val limiter = DeckLimiter()
 }

@@ -29,6 +29,8 @@ class BeatSync(
     var open = false; private set
 
     private var samples = 0
+    private var odd = 0
+    private var lastSpeed = ratio
     private var beatShift = 0.0
     private var seekAt = 0L
     private var awaiting = false
@@ -43,9 +45,9 @@ class BeatSync(
 
     /**
      * Un giro. [rawErrorMs] = posizione del brano in entrata meno quella giusta (positivo = avanti); [playing] = entrambi
-     * stanno davvero suonando; [kicksKnown] = nell'errore ci sono già le casse sentite dal vivo.
+     * stanno davvero suonando; [measured] = nell'errore c'è già lo spostamento vero del suono ([TimeShift]).
      */
-    fun step(nowMs: Long, rawErrorMs: Double, playing: Boolean, progress: Float, kicksKnown: Boolean): Step {
+    fun step(nowMs: Long, rawErrorMs: Double, playing: Boolean, progress: Float, measured: Boolean): Step {
         if (!open && progress * overlapMs > muteLimitMs) openNow(nowMs)
         if (!playing) { reset(); playingSince = 0L; return Step(null, ratio) }
         if (awaiting) {
@@ -59,8 +61,12 @@ class BeatSync(
             samples = 0
         }
         val error = rawErrorMs - beatShift
-        // un cambio netto (le casse appena misurate) vale subito; il resto è rumore dell'orologio dell'uscita audio
-        if (samples > 0 && abs(error - errorMs) > STEP_CHANGE_MS) samples = 0
+        // l'orologio dell'uscita audio a volte salta di 40 ms per un attimo e poi torna: un cambio netto vale solo se dura
+        if (samples > 0 && abs(error - errorMs) > STEP_CHANGE_MS) {
+            if (++odd < (if (open) ODD_OPEN else ODD_MUTE)) return Step(null, lastSpeed)
+            samples = 0
+        }
+        odd = 0
         val weight = maxOf(if (open) OPEN_WEIGHT else MUTE_WEIGHT, 1.0 / (samples + 1))
         errorMs += (error - errorMs) * weight
         if (++samples < MIN_SAMPLES) return Step(null, ratio)
@@ -69,10 +75,10 @@ class BeatSync(
             measuring = false
             seekLatencyMs = (seekLatencyMs - errorMs / ratio).coerceIn(0.0, MAX_SEEK_LATENCY_MS)
         }
-        return if (open) follow() else catchUp(nowMs, kicksKnown)
+        return (if (open) follow() else catchUp(nowMs, measured)).also { lastSpeed = it.speed }
     }
 
-    private fun catchUp(nowMs: Long, kicksKnown: Boolean): Step {
+    private fun catchUp(nowMs: Long, measured: Boolean): Step {
         if (abs(errorMs) > SEEK_MS && seeks < MAX_SEEKS) {
             seeks++
             reset()
@@ -83,7 +89,7 @@ class BeatSync(
         }
         if (abs(errorMs) <= LOCKED_MS) {
             if (lockedSince == 0L) lockedSince = nowMs
-            if (nowMs - lockedSince >= LOCKED_FOR_MS && (kicksKnown || nowMs - playingSince >= KICK_WAIT_MS)) openNow(nowMs)
+            if (nowMs - lockedSince >= LOCKED_FOR_MS && (measured || nowMs - playingSince >= MEASURE_WAIT_MS)) openNow(nowMs)
         } else lockedSince = 0L
         val rush = if (abs(errorMs) < MUTE_DEADBAND_MS) 0.0 else (-errorMs / MUTE_HORIZON_MS).coerceIn(-MAX_RUSH, MAX_RUSH)
         return Step(null, ratio * (1.0 + rush))
@@ -113,12 +119,15 @@ class BeatSync(
         private const val MAX_SEEK_LATENCY_MS = 1_500.0
         private const val SETTLE_MS = 900L
         private const val MIN_SAMPLES = 8
-        private const val SEEK_MS = 300.0
+        private const val SEEK_MS = 700.0
         private const val MAX_SEEKS = 4
         private const val LOCKED_MS = 10.0
         private const val LOCKED_FOR_MS = 300L
-        private const val KICK_WAIT_MS = 5_000L
-        private const val STEP_CHANGE_MS = 40.0
+        private const val MEASURE_WAIT_MS = 6_000L
+        private const val STEP_CHANGE_MS = 25.0
+        /** Giri da 20 ms: mezzo secondo quando si sente, un decimo da muto. */
+        private const val ODD_OPEN = 25
+        private const val ODD_MUTE = 5
         private const val MUTE_WEIGHT = 0.1
         private const val MUTE_DEADBAND_MS = 3.0
         private const val MUTE_HORIZON_MS = 700.0
@@ -131,19 +140,5 @@ class BeatSync(
         private const val FAR_MS = 30.0
         private const val MAX_NUDGE_FAR = 0.03
         private const val OPEN_MS = 500.0
-
-        /** Oltre questa parte di battito non si capisce più se una cassa è in anticipo o in ritardo. */
-        private const val MAX_KICK_BEATS = 0.35
-
-        /**
-         * Quanto sono lontane tra loro le casse dei due brani quando le griglie coincidono. È quello che si sente
-         * davvero: tra analisi e riproduzione ogni formato sposta l'audio in modo diverso, anche di 70 ms. Vicino a
-         * mezzo battito invece sono quasi sempre note di basso in levare: null, si segue la griglia.
-         */
-        fun kickCorrection(inOffset: Double?, outOffset: Double?, inBeatMs: Double, ratio: Double): Double? {
-            if (inOffset == null || outOffset == null) return null
-            val apart = KickTiming.wrap(inOffset - outOffset * ratio, inBeatMs)
-            return apart.takeIf { abs(it) <= inBeatMs * MAX_KICK_BEATS }
-        }
     }
 }

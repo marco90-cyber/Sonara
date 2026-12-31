@@ -12,6 +12,7 @@ import com.marco.mlplayer.automix.PlayableTrack
 import com.marco.mlplayer.automix.analysis.AcousticSignature
 import com.marco.mlplayer.automix.analysis.AcousticSignatureExtractor
 import com.marco.mlplayer.automix.analysis.AnalysisInput
+import com.marco.mlplayer.automix.analysis.BeatGrid
 import com.marco.mlplayer.automix.analysis.WindowAnalysis
 import com.marco.mlplayer.automix.api.AutoMixPreferences
 import com.marco.mlplayer.automix.api.AutoMixSettings
@@ -75,6 +76,9 @@ class DualDeckTransportCoordinator(
         val outgoingTaps: DeckTaps?,
         val incomingTaps: DeckTaps?,
         val startedAtMs: Long,
+        /** Andamento del suono visto dall'analisi, per misurare lo spostamento dei due lettori. */
+        val outgoingEnvelope: Envelope?,
+        val incomingEnvelope: Envelope?,
     ) {
         var handedOver = false
         var job: Job? = null
@@ -115,7 +119,7 @@ class DualDeckTransportCoordinator(
     private var tempoRestore: Job? = null
     private var tempoOwned: Pair<ExoPlayer, PlaybackParameters>? = null
     private var swapping = false
-    private var armedKicks: KickTap? = null
+    private var armedTaps: DeckTaps? = null
     /** The songs and analysis the current decision was made from, for the mix view. */
     private var planContext: PlanContext? = null
 
@@ -224,7 +228,7 @@ class DualDeckTransportCoordinator(
         val outSignature = analyzer.signature(outKey)
         val inSignature = analyzer.signature(inKey)
         // Mid-glide after a beatmix the deck runs at the matched tempo, not the user's.
-        val userParameters = userParametersFor(tick.primary) ?: tick.primary.playbackParameters
+        val userParameters = userParametersFor(tick.primary) ?: tick.primary.playbackParameters.settled()
         val inputs = "${outSignature != null}|${inSignature != null}|${tick.durationMs / 1_000}|" +
             "${userParameters.speed}|${userParameters.pitch}"
         val settled = analyzer.isSettled(outKey) && analyzer.isSettled(inKey)
@@ -258,7 +262,7 @@ class DualDeckTransportCoordinator(
             cuedStandbyFor = pair
             // The outgoing deck's kicks are measured ahead of the mix; the
             // incoming one's during the silent lock-in.
-            if (plan.beatLocked) armedKicks = deckSink?.invoke(tick.primary)?.kicks?.also { it.enabled = true }
+            if (plan.beatLocked) armedTaps = deckSink?.invoke(tick.primary)?.also { it.kicks.enabled = true; it.envelope.enabled = true }
         }
         if (transportPaused || !tick.primary.playWhenReady || standby.playbackState != Player.STATE_READY) return
         if (tick.positionMs < plan.startOutAtMs()) return
@@ -313,7 +317,7 @@ class DualDeckTransportCoordinator(
 
     private fun start(outgoing: ExoPlayer, incoming: ExoPlayer, plan: MixPlan, startIn: Long) {
         finishTempoGlide()
-        val userParameters = outgoing.playbackParameters
+        val userParameters = outgoing.playbackParameters.settled()
         val outSink = deckSink?.invoke(outgoing)
         val inSink = deckSink?.invoke(incoming)
         incoming.volume = 0f
@@ -347,8 +351,10 @@ class DualDeckTransportCoordinator(
             )
         }
         if (plan.beatLocked) {
-            outSink?.kicks?.enabled = true
-            inSink?.kicks?.enabled = true
+            for (taps in listOfNotNull(outSink, inSink)) {
+                taps.kicks.enabled = true
+                taps.envelope.enabled = true
+            }
         }
         outSink?.level?.enabled = true
         inSink?.level?.enabled = true
@@ -359,6 +365,8 @@ class DualDeckTransportCoordinator(
             outgoing, incoming, plan, userParameters,
             outSink, inSink,
             SystemClock.elapsedRealtime(),
+            planContext?.outgoingSignature?.outro?.envelope(),
+            planContext?.incomingSignature?.intro?.envelope(),
         )
         session = started
         _telemetry.update {
@@ -373,7 +381,7 @@ class DualDeckTransportCoordinator(
     }
 
     private suspend fun run(active: Session) {
-        val lock = if (active.plan.beatLocked) PhaseLock(active.plan, active.outgoingTaps?.kicks, active.incomingTaps?.kicks) else null
+        val lock = if (active.plan.beatLocked) PhaseLock(active) else null
         val level = LevelGuide(active.outgoingTaps?.level, active.incomingTaps?.level, active.plan.beatLocked)
         while (scope.isActive) {
             delay(TICK_MS)
@@ -494,6 +502,7 @@ class DualDeckTransportCoordinator(
     private fun stopKickTaps(active: Session) {
         for (taps in listOfNotNull(active.outgoingTaps, active.incomingTaps)) {
             taps.kicks.enabled = false
+            taps.envelope.enabled = false
             taps.level.enabled = false
             taps.limiter.enabled = false
         }
@@ -554,8 +563,8 @@ class DualDeckTransportCoordinator(
     }
 
     private fun resetPlan(keepTelemetry: Boolean = false) {
-        armedKicks?.enabled = false
-        armedKicks = null
+        armedTaps?.run { kicks.enabled = false; envelope.enabled = false }
+        armedTaps = null
         pairKey = null
         decision = null
         decisionInputs = null
@@ -681,22 +690,19 @@ class DualDeckTransportCoordinator(
     }
 
     /**
-     * Collega [BeatSync] ai due lettori: misura l'errore, applica salti e velocità. L'obiettivo si corregge con le
-     * casse sentite davvero ([KickTap]), se sono vicine alla griglia analizzata.
+     * Collega [BeatSync] ai due lettori: misura l'errore, applica salti e velocità. Le griglie valgono nel tempo
+     * dell'analisi; [TimeShift] misura di quanto il suono di ogni lettore se ne discosta.
      */
-    private inner class PhaseLock(
-        private val plan: MixPlan,
-        private val outgoingKicks: KickTap?,
-        private val incomingKicks: KickTap?,
-    ) {
-        private val inGrid = plan.inGrid
-        private val outGrid = plan.outGrid
-        private val beatMs = inGrid?.beatMs ?: 500.0
-        private val sync = BeatSync(beatMs, plan.tempoRatio.toDouble(), plan.overlapMs.toDouble(), seekLatencyMs)
+    private inner class PhaseLock(private val active: Session) {
+        private val plan = active.plan
+        private val inTaps = active.incomingTaps
+        private val outTaps = active.outgoingTaps
+        private val sync = BeatSync(plan.inGrid?.beatMs ?: 500.0, plan.tempoRatio.toDouble(), plan.overlapMs.toDouble(), seekLatencyMs)
+        private val inShift = TimeShift.Meter(active.incomingEnvelope)
+        private val outShift = TimeShift.Meter(active.outgoingEnvelope)
         private var lastSpeed = plan.tempoRatio
         private var correctionMs = 0.0
-        private var kicksKnown = false
-        private var kicksState = "griglia"
+        private var measuredAt = 0L
         private var lastLogMs = 0L
 
         fun reset() = sync.reset()
@@ -709,42 +715,45 @@ class DualDeckTransportCoordinator(
                 setSpeed(incoming, plan.tempoRatio)
                 return
             }
-            updateCorrection()
             val now = SystemClock.elapsedRealtime()
+            if (now - measuredAt >= MEASURE_EVERY_MS) {
+                measuredAt = now
+                inShift.update(inTaps?.envelope?.latest())
+                outShift.update(outTaps?.envelope?.latest())
+            }
+            val inMs = inShift.ms
+            val outMs = outShift.ms
+            if (inMs != null && outMs != null) correctionMs = inMs - outMs * plan.tempoRatio
             val playing = incoming.isPlaying && outgoing.isPlaying
             val raw = incoming.currentPosition - plan.incomingTimeFor(outgoing.currentPosition) - correctionMs
             val wasOpen = sync.open
-            val step = sync.step(now, raw, playing, progress, kicksKnown)
+            val step = sync.step(now, raw, playing, progress, inMs != null && outMs != null)
             step.seekByMs?.let {
-                AppLog.i(TAG, "Sync: salto ${"%.0f".format(it)}ms (${sync.seeks}, muto), errore=${"%.0f".format(sync.errorMs)}ms")
-                kicksKnown = false
+                AppLog.i(TAG, "Sync: salto ${ms(it)} (${sync.seeks}, muto), errore=${ms(sync.errorMs)}")
+                inShift.clear()
                 incoming.seekTo((incoming.currentPosition + it).toLong().coerceAtLeast(0L))
             }
             if (sync.open && !wasOpen) {
                 seekLatencyMs = sync.learnedLatencyMs
-                AppLog.i(TAG, "Sync: si sente, errore=${"%.0f".format(sync.errorMs)}ms dopo ${sync.seeks} salti")
+                AppLog.i(TAG, "Sync: si sente, errore=${ms(sync.errorMs)} dopo ${sync.seeks} salti, suono spostato in=${ms(inMs)} out=${ms(outMs)}")
             }
             setSpeed(incoming, step.speed.toFloat())
             if (now - lastLogMs > 2_000L) {
                 lastLogMs = now
-                AppLog.i(TAG, "Sync: errore=${"%.0f".format(sync.errorMs)}ms correzione=${"%.0f".format(correctionMs)}ms ($kicksState) velocità=${"%.4f".format(lastSpeed)} avanzamento=${(progress * 100).toInt()}%")
+                AppLog.i(
+                    TAG,
+                    "Sync: errore=${ms(sync.errorMs)} spostamento in=${ms(inMs)} out=${ms(outMs)} velocità=${"%.4f".format(lastSpeed)} " +
+                        "avanzamento=${(progress * 100).toInt()}% casse in=${ms(kick(inTaps, plan.inGrid, inMs))} out=${ms(kick(outTaps, plan.outGrid, outMs))}",
+                )
             }
         }
 
-        private fun updateCorrection() {
-            if (inGrid == null || outGrid == null) return
-            val inOffset = KickTiming.offsetMs(incomingKicks?.onsetsSince(0L), inGrid)
-            val outOffset = KickTiming.offsetMs(outgoingKicks?.onsetsSince(0L), outGrid)
-            if (inOffset == null || outOffset == null) return
-            val c = BeatSync.kickCorrection(inOffset, outOffset, inGrid.beatMs, plan.tempoRatio.toDouble())
-            val seen = "in=${"%.0f".format(inOffset)} out=${"%.0f".format(outOffset)}"
-            when {
-                c == null -> kicksState = "casse incerte, $seen"
-                // finché è muto vale l'ultima misura; poi si segue piano, e un cambio netto (altre note di basso) si ignora
-                !kicksKnown || !sync.open -> { correctionMs = c; kicksKnown = true; kicksState = "casse, $seen" }
-                abs(c - correctionMs) <= MAX_KICK_DRIFT_MS -> { correctionMs += (c - correctionMs) * 0.02; kicksState = "casse, $seen" }
-                else -> kicksState = "casse cambiate, $seen"
-            }
+        private fun ms(v: Double?): String = if (v == null) "?" else "%.0fms".format(v)
+
+        /** Solo per il log: distanza dalla griglia delle casse che si sentono, tolto lo spostamento del lettore. */
+        private fun kick(taps: DeckTaps?, grid: BeatGrid?, shift: Double?): Double? {
+            val offset = grid?.let { KickTiming.offsetMs(taps?.kicks?.onsetsSince(0L), it) } ?: return null
+            return KickTiming.wrap(offset - (shift ?: 0.0), grid.beatMs)
         }
 
         private fun setSpeed(incoming: ExoPlayer, speed: Float) {
@@ -754,13 +763,20 @@ class DualDeckTransportCoordinator(
         }
     }
 
+    /**
+     * L'uscita audio può restituire 1,00002 dove si era chiesto 1: non è una velocità scelta da chi ascolta, e
+     * trattarla così toglieva il sync al passaggio seguente.
+     */
+    private fun PlaybackParameters.settled(): PlaybackParameters =
+        if (abs(speed - 1f) < 0.01f && abs(pitch - 1f) < 0.01f) PlaybackParameters.DEFAULT else this
+
     /** Ritardo dei salti misurato nell'ultimo passaggio. */
     private var seekLatencyMs = BeatSync.DEFAULT_SEEK_LATENCY_MS
 
     companion object {
         private const val TAG = "AutoMix"
         private const val RELEASE_PROGRESS = 0.97f
-        private const val MAX_KICK_DRIFT_MS = 30.0
+        private const val MEASURE_EVERY_MS = 500L
         private const val MIN_SPEED_STEP = 0.001f
         private const val TICK_MS = 20L
         /** This close to the end analysis starts at once. */

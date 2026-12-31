@@ -372,6 +372,13 @@ object Yt {
         cache.keys.removeIf { it.startsWith("$videoId#") }
     }
 
+    /** Dimentica i link del brano a cui appartiene [url]. */
+    fun forgetUrl(url: String) {
+        val key = cache.entries.firstOrNull { it.value.url == url }?.key ?: return
+        val prefix = key.substringBefore('#') + "#"
+        cache.keys.removeIf { it.startsWith(prefix) }
+    }
+
     /** Come [forget], e in più rilegge lo script del player di YouTube (serve quando un link nuovo viene rifiutato). */
     fun invalidate(requested: String) {
         forget(requested)

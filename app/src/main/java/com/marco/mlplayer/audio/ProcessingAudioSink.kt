@@ -255,6 +255,7 @@ class ProcessingAudioSink(
                 val mediaUs = presentationTimeUs - streamOffsetUs
                 // prima dell'equalizzatore: anche un brano entrato senza bassi mostra i colpi di cassa
                 autoMixTaps.kicks.process(ready, outChannels, outRate, mediaUs)
+                autoMixTaps.envelope.process(ready, outChannels, outRate, mediaUs)
                 autoMixTaps.eq.process(ready, outChannels, outRate, mediaUs)
                 autoMixTaps.level.process(ready, outChannels, outRate)
                 autoMixTaps.limiter.process(ready, outChannels, outRate)
@@ -401,6 +402,7 @@ class ProcessingAudioSink(
     override fun flush() {
         autoMixTaps.eq.resetFilter()
         autoMixTaps.kicks.reset()
+        autoMixTaps.envelope.reset()
         pending = null
         eosQueued = false
         needStart = true

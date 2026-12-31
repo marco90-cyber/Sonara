@@ -2,6 +2,7 @@
 // Copiato da LastWave (github.com/Clash-Projects/LastWave-native, commit fcba20c), adattato a Sonara.
 package com.marco.mlplayer.automix.analysis
 
+import com.marco.mlplayer.automix.engine.Envelope
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -74,7 +75,12 @@ data class WindowAnalysis(
      * low << 16 | mid << 8 | high, 0..255 relative to the window's loudest band.
      */
     val bands: List<Int> = emptyList(),
-)
+    /** Andamento del volume ([Envelope]), per riconoscere questo pezzo mentre suona. */
+    val envelopeStart: Long = 0L,
+    val envelope: String = "",
+) {
+    fun envelope(): Envelope? = Envelope.decode(envelopeStart, envelope)
+}
 
 @Serializable
 /** [shiftDb] > 0: the next 4 bars are louder (a drop or chorus); < 0: a breakdown or outro. */
@@ -134,6 +140,7 @@ object TrackAnalyzer {
         }
         val key = if (enough) estimateKey(pcm, sampleRate) else null
         val fadeStartFrame = level.fadeOutStart()
+        val envelope = Envelope.of(pcm, sampleRate, startMs)
         return WindowAnalysis(
             startMs = startMs.toLong(),
             endMs = endMs.toLong(),
@@ -151,6 +158,8 @@ object TrackAnalyzer {
             intro = if (level.startsCold()) IntroStyle.COLD else IntroStyle.BUILD,
             phrases = grid?.let { phraseMarks(it, onsets, frameMs, frameCenterMs(0.0)) }.orEmpty(),
             bands = bandColumns(onsets.bandEnergy, frameMs),
+            envelopeStart = envelope.firstBlock,
+            envelope = envelope.encode(),
         )
     }
 

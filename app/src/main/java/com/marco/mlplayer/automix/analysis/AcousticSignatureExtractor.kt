@@ -149,7 +149,7 @@ class AcousticSignatureExtractor(
             val decoded = decoder.decode(from, windowMs) ?: return null
             val got = (decoded.startMs - from + decoded.pcm.size * 1000.0 / decoded.sampleRate).toLong()
             val expected = minOf(windowMs, durationMs - from)
-            if (got < expected * 9 / 10 - 2_000 && !lastAttempt) throw IOException("audio incompleto: $got di $expected ms")
+            if (got < expected * 9 / 10 - 2_000 && !lastAttempt) throw IOException("audio incompleto: $got di $expected ms, ${decoder.lastError?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "nessun errore di rete"}")
             // un pezzetto non basta: meglio nessuna analisi che una sbagliata ricordata per sempre
             if (got < expected / 2) return null
             val read = System.currentTimeMillis()

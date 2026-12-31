@@ -14,6 +14,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.Closeable
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
@@ -32,6 +33,8 @@ internal class PcmWindowDecoder(input: AnalysisInput) : Closeable {
     private val extractor = MediaExtractor()
     private val format: MediaFormat
     val durationMs: Long
+    /** L'ultimo errore di rete, che MediaExtractor scambia per la fine del file. */
+    val lastError: Throwable? get() = source.lastError
 
     init {
         try {
@@ -180,11 +183,30 @@ private class DataSourceMedia(private val input: AnalysisInput) : MediaDataSourc
 
     override fun readAt(offset: Long, buffer: ByteArray, bufferOffset: Int, size: Int): Int =
         try {
-            readFrom(offset, buffer, bufferOffset, size)
+            readWhole(offset, buffer, bufferOffset, size)
         } catch (error: IOException) {
             lastError = error
-            throw error
+            // un'interruzione a metà (link rifiutato, rete): si riapre da qui invece di rifare tutta l'analisi
+            if (error is InterruptedIOException || retries >= MAX_RETRIES) throw error
+            retries++
+            closeSource()
+            try {
+                Thread.sleep(300L * retries)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw error
+            }
+            readWhole(offset, buffer, bufferOffset, size)
         }
+
+    private var retries = 0
+
+    /** Come [readFrom], ma una fine prima della lunghezza dichiarata è un errore. */
+    private fun readWhole(offset: Long, buffer: ByteArray, bufferOffset: Int, size: Int): Int {
+        val read = readFrom(offset, buffer, bufferOffset, size)
+        if (read < 0 && length != C.LENGTH_UNSET.toLong() && offset < length) throw IOException("flusso finito a $offset di $length byte")
+        return read
+    }
 
     private fun readFrom(offset: Long, buffer: ByteArray, bufferOffset: Int, size: Int): Int {
         if (size == 0) return 0
@@ -235,5 +257,6 @@ private class DataSourceMedia(private val input: AnalysisInput) : MediaDataSourc
 
     private companion object {
         const val MAX_SKIP_BYTES = 256 * 1024L
+        const val MAX_RETRIES = 3
     }
 }
