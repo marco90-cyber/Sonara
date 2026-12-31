@@ -68,6 +68,7 @@ Spento all'inizio: si accende in *Impostazioni › Riproduzione*. Il motore vien
 
 - La fine di un brano si sovrappone all'inizio del successivo, **a ritmo** quando i tempi sono vicini, con lo **scambio dei bassi**.
 - **Modalità DJ** per gli Extended Mix: passaggi di 64, 32 o 16 battute, BPM adattati fino al 20% e filtro da console.
+- Riconosce le **parti** del brano (ingresso della cassa, break, finale) all'inizio e alla fine, col metodo di [Djing](https://github.com/marco90-cyber/Djing).
 - Toccando il pulsante nel lettore vedi le forme d'onda dei due brani e, se il passaggio non è a tempo, il motivo.
 
 ### Equalizzatore e uscita audio

@@ -107,7 +107,6 @@ object TrackAnalyzer {
     private const val BAND_RANGE_DB = 48.0
     /** Quanto deve essere più forte la cassa dall'altra parte per spostare la griglia di mezzo battito. */
     private const val KICK_SIDE_RATIO = 1.3
-    private const val SECTION_BEATS = 8
     private const val SECTION_WEIGHT = 1.5
     private const val SNARE_WEIGHT = 1.0
 
@@ -150,7 +149,7 @@ object TrackAnalyzer {
             },
             fadeStartMs = fadeStartFrame?.let { frameCenterMs(it.toDouble()).toLong() },
             intro = if (level.startsCold()) IntroStyle.COLD else IntroStyle.BUILD,
-            phrases = grid?.let { phraseMarks(it, onsets.rmsDb, frameCenterMs) }.orEmpty(),
+            phrases = grid?.let { phraseMarks(it, onsets, frameMs, frameCenterMs(0.0)) }.orEmpty(),
             bands = bandColumns(onsets.bandEnergy, frameMs),
         )
     }
@@ -161,31 +160,50 @@ object TrackAnalyzer {
         val rmsDb: FloatArray,
         /** Per frame: low (< 200 Hz), mid, high (> 2 kHz) linear energy. */
         val bandEnergy: Array<DoubleArray>,
-    ) {
-        /** Livello della banda bassa in dB. */
-        val bassDb: FloatArray by lazy { FloatArray(rmsDb.size) { (10.0 * log10(bandEnergy[0][it] + 1e-12)).toFloat() } }
+    )
+
+    /** Livello efficace di bassi, tutto e acuti in ognuno dei battiti che cominciano ai [frames] dati. */
+    private fun beatBands(onsets: Onsets, frames: List<Double>): List<DoubleArray> {
+        val size = onsets.rmsDb.size
+        return List(frames.size) { i ->
+            val from = frames[i].toInt().coerceIn(0, size - 1)
+            val step = if (i + 1 < frames.size) frames[i + 1] - frames[i] else frames[i] - frames[i - 1]
+            val until = (frames[i] + step).toInt().coerceIn(from + 1, size)
+            var low = 0.0
+            var all = 0.0
+            var high = 0.0
+            for (k in from until until) {
+                low += onsets.bandEnergy[0][k]
+                high += onsets.bandEnergy[2][k]
+                all += Math.pow(10.0, onsets.rmsDb[k] / 10.0)
+            }
+            val n = until - from
+            doubleArrayOf(sqrt(low / n), sqrt(all / n), sqrt(high / n))
+        }
     }
 
-    /** Downbeats where the 4 bars after differ from the 4 before by at least [PHRASE_MIN_DB]. */
-    private fun phraseMarks(grid: BeatGrid, rmsDb: FloatArray, frameMs: (Double) -> Double): List<PhraseMark> {
-        if (rmsDb.isEmpty()) return emptyList()
-        val first = frameMs(0.0)
-        val last = frameMs((rmsDb.size - 1).toDouble())
-        val bars = generateSequence(grid.downbeatAtOrAfter(first)) { it + grid.barMs }
-            .takeWhile { it + grid.barMs <= last }
-            .toList()
-        val levels = bars.map { start ->
-            val from = ((start - first) / (last - first) * (rmsDb.size - 1)).toInt().coerceIn(0, rmsDb.lastIndex)
-            val until = ((start + grid.barMs - first) / (last - first) * (rmsDb.size - 1)).toInt().coerceIn(from + 1, rmsDb.size)
-            var power = 0.0
-            for (i in from until until) power += Math.pow(10.0, rmsDb[i] / 10.0)
-            10.0 * log10(power / (until - from) + 1e-12)
+    /**
+     * Inizi delle parti ([TrackParts]) con quanto sale o scende il suono. Se il volume resta uguale ma entra o esce
+     * la cassa (la banda bassa), conta quella, con meno peso.
+     */
+    private fun phraseMarks(grid: BeatGrid, onsets: Onsets, frameMs: Double, firstMs: Double): List<PhraseMark> {
+        if (onsets.rmsDb.isEmpty()) return emptyList()
+        val lastMs = firstMs + (onsets.rmsDb.size - 1) * frameMs
+        val start = grid.downbeatAtOrAfter(firstMs)
+        val beats = generateSequence(start) { it + grid.beatMs }.takeWhile { it + grid.beatMs <= lastMs }.toList()
+        if (beats.size < 4 * BeatGrid.BEATS_PER_BAR) return emptyList()
+        val raw = beatBands(onsets, beats.map { (it - firstMs) / frameMs })
+        val span = PHRASE_SPAN * BeatGrid.BEATS_PER_BAR
+        fun shift(band: Int, at: Int): Double {
+            fun db(from: Int, to: Int): Double = 20.0 * log10((from until to).sumOf { raw[it][band] } / (to - from) + 1e-6)
+            return db(at, minOf(raw.size, at + span)) - db(maxOf(0, at - span), at)
         }
-        return (PHRASE_SPAN until bars.size - PHRASE_SPAN + 1).mapNotNull { k ->
-            val before = levels.subList(k - PHRASE_SPAN, k).average()
-            val after = levels.subList(k, k + PHRASE_SPAN).average()
-            val shift = after - before
-            if (abs(shift) >= PHRASE_MIN_DB) PhraseMark(bars[k].toLong(), shift.toFloat()) else null
+        return TrackParts.boundaries(TrackParts.normalize(raw)).mapNotNull { bar ->
+            val at = bar * BeatGrid.BEATS_PER_BAR
+            val total = shift(1, at)
+            val low = (shift(0, at) / 2).coerceIn(-6.0, 6.0)
+            val value = if (abs(total) >= PHRASE_MIN_DB) total else low
+            if (abs(value) >= PHRASE_MIN_DB) PhraseMark(beats[at].toLong(), value.toFloat()) else null
         }
     }
 
@@ -463,20 +481,8 @@ object TrackAnalyzer {
             all[index % n] += peakNear(novelty, frame)
         }
         if (kick.max() <= 0.0) return kick
-        val change = DoubleArray(n)
-        if (sections != null) {
-            for (level in listOf(beatLevels(sections.rmsDb, beats), beatLevels(sections.bassDb, beats))) {
-                val shifts = DoubleArray(beats.size) { i ->
-                    if (i < SECTION_BEATS || i + SECTION_BEATS > beats.size) 0.0
-                    else abs(mean(level, i, i + SECTION_BEATS) - mean(level, i - SECTION_BEATS, i))
-                }
-                for (i in shifts.indices) {
-                    if (shifts[i] < PHRASE_MIN_DB) continue
-                    val around = maxOf(0, i - SECTION_BEATS / 2)..minOf(shifts.lastIndex, i + SECTION_BEATS / 2)
-                    if (around.all { shifts[it] <= shifts[i] }) change[i % n] += shifts[i]
-                }
-            }
-        }
+        val change = if (sections == null || beats.size < 4 * n) DoubleArray(n)
+            else TrackParts.barStrength(TrackParts.normalize(beatBands(sections, beats)))
         val top = kick.max()
         val loud = all.sum().coerceAtLeast(1e-9)
         val changes = change.sum()
@@ -484,21 +490,6 @@ object TrackAnalyzer {
             val snare = (all[(s + 1) % n] + all[(s + 3) % n] - all[s] - all[(s + 2) % n]) / loud
             (kick[s] / top + SNARE_WEIGHT * snare + (if (changes > 0) SECTION_WEIGHT * change[s] / changes else 0.0)).coerceAtLeast(0.0)
         }
-    }
-
-    /** Livello medio in dB di ogni battito. */
-    private fun beatLevels(db: FloatArray, beats: List<Double>): DoubleArray = DoubleArray(beats.size) { i ->
-        val from = beats[i].toInt().coerceIn(0, db.lastIndex)
-        val until = (if (i + 1 < beats.size) beats[i + 1].toInt() else db.size).coerceIn(from + 1, db.size)
-        var power = 0.0
-        for (k in from until until) power += Math.pow(10.0, db[k].coerceAtLeast(-60f) / 10.0)
-        10.0 * log10(power / (until - from) + 1e-12)
-    }
-
-    private fun mean(values: DoubleArray, from: Int, until: Int): Double {
-        var sum = 0.0
-        for (i in from until until) sum += values[i]
-        return sum / (until - from)
     }
 
     /** Autocorrelation peak under a log-normal tempo prior centred on 120 BPM (resolves half/double time). */
