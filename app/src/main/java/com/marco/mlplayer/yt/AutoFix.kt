@@ -72,7 +72,7 @@ object AutoFix {
      */
     private fun restoreLongVersions() {
         val wrong = YtOverrides.map.values.filter {
-            it.orig.videoId in checked && !it.useTargetMeta && DurationMatch.isLongVersion(it.orig.title) &&
+            checked.containsKey(it.orig.videoId) && !it.useTargetMeta && DurationMatch.isLongVersion(it.orig.title) &&
                 !DurationMatch.isLongVersion(it.target.title) && it.target.durationSec < it.orig.durationSec
         }
         for (o in wrong) {
