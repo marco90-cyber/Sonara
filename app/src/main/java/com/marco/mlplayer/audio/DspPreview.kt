@@ -24,4 +24,12 @@ class DspPreview {
         }
         return Result(dsp.response(freqs), dsp.graphicApplied())
     }
+
+    /** Volume percepito rispetto all'audio intatto (dB), stimato da curva e guadagno d'ingresso; 0 col DSP spento. */
+    @Synchronized
+    fun loudness(s: DspSettings): Float {
+        if (!s.master) return 0f
+        val curve = compute(s).response
+        return (LoudnessMeter.curveLoudness(freqs, curve) + dsp.meters(false)[2]).toFloat()
+    }
 }

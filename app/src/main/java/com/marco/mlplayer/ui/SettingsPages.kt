@@ -201,6 +201,13 @@ fun AppearancePage(env: AppEnv, onBack: (() -> Unit)?) {
                 s.coverColors
             ) { s.coverColors = it }
         }
+        MLGroup("Barra di avanzamento") {
+            MLChoiceRow(
+                "Forma d'onda",
+                listOf("0" to "Spenta", "1" to "Solo con il Wi-Fi", "2" to "Anche con i dati mobili"),
+                s.waveMode.coerceIn(0, 2).toString()
+            ) { s.waveMode = it.toInt() }
+        }
         MLGroup("VU meter") {
             MLSwitchRow("Volume nel lettore", "Il cursore del volume sotto i comandi", s.showVolume) { s.showVolume = it }
             MLSwitchRow("VU meter nel lettore", "Livello dei canali sinistro e destro sotto i comandi", s.showVu) { s.showVu = it }

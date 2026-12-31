@@ -3,10 +3,13 @@ package com.marco.mlplayer.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.marco.mlplayer.audio.DeviceEqProfiles
 import com.marco.mlplayer.audio.DspSettings
+import com.marco.mlplayer.audio.EqHistory
 import com.marco.mlplayer.audio.EqPart
 import com.marco.mlplayer.yt.TrackFilter
 import kotlin.properties.ReadWriteProperty
@@ -84,6 +87,8 @@ class Settings(context: Context) {
     var showVu by bool("show_vu", false)
     /** Cursore del volume dell'app nel lettore (spento di default). */
     var showVolume by bool("show_volume", false)
+    /** Forma d'onda al posto della barra di avanzamento: 0 = spenta, 1 = senza usare i dati mobili, 2 = sempre. */
+    var waveMode by int("wave_mode", 1)
     /** Lancette dei VU: 0 = morbide (300 ms), 1 = rapide (120 ms) */
     var vuSpeed by int("vu_speed", 0)
     /** Riferimento dei VU: livello RMS in dBFS che vale 0 VU (-20/-18/-14/-12), 0 = scala in dBFS di picco. */
@@ -226,7 +231,53 @@ class Settings(context: Context) {
 
     /** Applica l'equalizzatore indicato da [eqProfiles] (null = resta quello che c'è). */
     fun applyDsp(v: DspSettings?) {
-        if (v != null && v != dspState) dsp = v
+        if (v != null && v != dspState) {
+            closeHistory { eqHistory.clear() }
+            dsp = v
+        }
+    }
+
+    // Annulla, Ripeti e confronto A/B (valgono finché l'app è aperta)
+    private val eqHistory = EqHistory()
+    /** Sale a ogni modifica della storia, così i pulsanti si aggiornano. */
+    private var historyTick by mutableIntStateOf(0)
+
+    val canUndoDsp: Boolean get() { historyTick; return eqHistory.canUndo }
+    val canRedoDsp: Boolean get() { historyTick; return eqHistory.canRedo }
+    /** Lato del confronto che suona (0 = A, 1 = B) e l'equalizzatore dell'altro lato (null = confronto chiuso). */
+    val compareSide: Int get() { historyTick; return eqHistory.side }
+    val compareOther: DspSettings? get() { historyTick; return eqHistory.other }
+
+    /** Correzione in dB del lato che suona, per confrontare a pari volume (0 fuori dal confronto). */
+    var compareTrimDb by mutableFloatStateOf(0f)
+        private set
+    var onCompareTrimChanged: ((Float) -> Unit)? = null
+
+    fun setCompareTrim(db: Float) {
+        if (db == compareTrimDb) return
+        compareTrimDb = db
+        onCompareTrimChanged?.invoke(db)
+    }
+
+    fun undoDsp() { eqHistory.undo(dspState)?.let { dsp = it }; historyTick++ }
+    fun redoDsp() { eqHistory.redo(dspState)?.let { dsp = it }; historyTick++ }
+    fun startCompare() { eqHistory.startCompare(dspState); historyTick++ }
+    /** Fa sentire l'altro lato; [trimDb] è la sua correzione di volume. */
+    fun flipCompare(trimDb: Float) {
+        val v = eqHistory.flip(dspState) ?: return
+        historyTick++
+        setCompareTrim(trimDb)
+        dsp = v
+    }
+    /** Chiude il confronto e tiene il lato che suona. */
+    fun stopCompare() {
+        if (eqHistory.comparing) closeHistory { eqHistory.stopCompare() }
+    }
+
+    private fun closeHistory(block: () -> Unit) {
+        block()
+        historyTick++
+        setCompareTrim(0f)
     }
 
     var dsp: DspSettings
@@ -239,7 +290,10 @@ class Settings(context: Context) {
         }
 
     fun updateDsp(block: (DspSettings) -> DspSettings) {
-        dsp = block(dspState)
+        val before = dspState
+        dsp = block(before)
+        eqHistory.record(before, dspState)
+        historyTick++
     }
 
     // Preset utente (solo la parte equalizzatore)

@@ -5,8 +5,10 @@ import com.marco.mlplayer.data.Track
 import com.marco.mlplayer.util.AppLog
 import com.marco.mlplayer.util.Net
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.locks.ReentrantLock
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -276,17 +278,20 @@ object Yt {
     private val prefetchExec = Executors.newSingleThreadExecutor { r -> Thread(r, "yt-prefetch").apply { isDaemon = true } }
     private val prefetching: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    /** Prepara in anticipo il link del brano (di solito il successivo della coda), così all'avvio non c'è da aspettare. */
-    fun prefetch(requested: String) {
+    /**
+     * Prepara in anticipo il link del brano (di solito il successivo della coda), così all'avvio non c'è da aspettare.
+     * Se il brano è in rete, dopo il link chiama [then] (sullo stesso thread in background).
+     */
+    fun prefetch(requested: String, then: () -> Unit) {
         val videoId = YtOverrides.target(requested)
         val quality = currentQuality()
-        if (cache[cacheKey(videoId, false, quality)]?.let { it.expiresAtMs - 90_000 > System.currentTimeMillis() } == true) return
         if (!prefetching.add(videoId)) return
         prefetchExec.execute {
             try {
                 // qui e non prima: controllare il file scaricato è lento e prefetch si chiama dal thread principale
                 if (!YtOverrides.has(requested) && YtDownloads.fileUri(videoId) != null) return@execute
                 resolve(videoId, quality = quality)
+                then()
             } catch (e: Exception) {
                 AppLog.w(TAG, "Preparazione di $videoId non riuscita: ${e.message}")
             } finally {
@@ -302,9 +307,32 @@ object Yt {
     fun resolve(requested: String, preferMp4: Boolean = false, quality: Int = 0, followOverride: Boolean = true): Resolved {
         // se l'utente ha cambiato la sorgente del brano si apre l'altro video (l'indirizzo "yt:<id>" resta quello originale)
         val videoId = if (followOverride) YtOverrides.target(requested) else requested
-        val now = System.currentTimeMillis()
         val key = cacheKey(videoId, preferMp4, quality)
-        cache[key]?.takeIf { it.expiresAtMs - 90_000 > now }?.let { return it }
+        fresh(key)?.let { return it }
+        // un'estrazione alla volta per brano: chi arriva mentre è già in corso (es. salto sul brano che si sta
+        // preparando) aspetta quella invece di rifarla da capo
+        val lock = extracting.getOrPut(videoId) { ReentrantLock() }
+        try {
+            lock.lockInterruptibly()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw InterruptedIOException("Caricamento interrotto")
+        }
+        try {
+            return fresh(key) ?: extract(videoId, key)
+        } finally {
+            lock.unlock()
+            if (!lock.isLocked && !lock.hasQueuedThreads()) extracting.remove(videoId, lock)
+        }
+    }
+
+    private val extracting = ConcurrentHashMap<String, ReentrantLock>()
+
+    private fun fresh(key: String): Resolved? = cache[key]?.takeIf { it.expiresAtMs - 90_000 > System.currentTimeMillis() }
+
+    /** Chiede i flussi a YouTube e ricorda il link di ogni qualità; restituisce quello di [key]. */
+    private fun extract(videoId: String, key: String): Resolved {
+        val now = System.currentTimeMillis()
         init()
         if (YtBlock.coolingDown()) throw IOException("YouTube ha bloccato la rete: in pausa")
         val info = try {
@@ -317,26 +345,36 @@ object Yt {
         val usable = info.audioStreams
             .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && !it.content.isNullOrBlank() }
             .filter { !it.content.contains("xtags=drc") }
-        // per i download preferisco l'AAC (m4a): ci si possono scrivere i tag e lo leggono tutti i lettori
-        val pool = if (preferMp4) usable.filter { it.format?.mimeType?.contains("mp4") == true }.ifEmpty { usable } else usable
-        val best = pool.getOrNull(pickIndex(pool.map { kbpsOf(it.averageBitrate, it.bitrate) }, quality))
-            ?: throw IOException("YouTube: nessun flusso audio per $videoId").also {
-                AppLog.w(TAG, "Nessun flusso audio progressivo per $videoId (${info.audioStreams.size} flussi)")
+        if (cache.size >= 256) cache.entries.removeIf { it.value.expiresAtMs <= now }
+        // una sola risposta di YouTube contiene tutte le qualità: si ricordano tutte
+        for (mp4 in listOf(false, true)) {
+            // per i download preferisco l'AAC (m4a): ci si possono scrivere i tag e lo leggono tutti i lettori
+            val pool = if (mp4) usable.filter { it.format?.mimeType?.contains("mp4") == true }.ifEmpty { usable } else usable
+            val kbps = pool.map { kbpsOf(it.averageBitrate, it.bitrate) }
+            for (q in 0..2) {
+                val i = pickIndex(kbps, q)
+                val s = pool.getOrNull(i) ?: continue
+                val expire = Uri.parse(s.content).getQueryParameter("expire")?.toLongOrNull()?.times(1000) ?: (now + 5 * 60_000)
+                cache[cacheKey(videoId, mp4, q)] = Resolved(s.content, expire, s.format?.mimeType.orEmpty(), kbps[i])
             }
-        val expire = Uri.parse(best.content).getQueryParameter("expire")?.toLongOrNull()?.times(1000)
-            ?: (now + 5 * 60_000)
-        val kbps = kbpsOf(best.averageBitrate, best.bitrate)
-        val r = Resolved(best.content, expire, best.format?.mimeType.orEmpty(), kbps)
-        if (cache.size >= 64) cache.entries.removeIf { it.value.expiresAtMs <= now }
-        cache[key] = r
+        }
+        // con nessun flusso non c'è niente da ricordare
+        val r = (if (usable.isEmpty()) null else cache[key]) ?: throw IOException("YouTube: nessun flusso audio per $videoId").also {
+            AppLog.w(TAG, "Nessun flusso audio progressivo per $videoId (${info.audioStreams.size} flussi)")
+        }
         AppLog.i(TAG, "Stream pronto per $videoId: ${r.mime} ${r.bitrateKbps} kbps")
         return r
     }
 
-    /** Dimentica il link (scaduto o rifiutato, in entrambe le varianti) e la cache dello script del player. */
-    fun invalidate(requested: String) {
+    /** Dimentica i link del brano: valgono solo per la rete con cui sono stati chiesti. */
+    fun forget(requested: String) {
         val videoId = YtOverrides.target(requested)
         cache.keys.removeIf { it.startsWith("$videoId#") }
+    }
+
+    /** Come [forget], e in più rilegge lo script del player di YouTube (serve quando un link nuovo viene rifiutato). */
+    fun invalidate(requested: String) {
+        forget(requested)
         runCatching { YoutubeJavaScriptPlayerManager.clearAllCaches() }
     }
 

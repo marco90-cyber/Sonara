@@ -6,10 +6,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.marco.mlplayer.util.Net
 import java.io.IOException
 
@@ -20,12 +20,28 @@ import java.io.IOException
  */
 @UnstableApi
 object YtDataSource {
+    /**
+     * Mette in cache l'inizio del brano (circa 12 secondi), così al passaggio o a un salto parte dal disco.
+     * Senza cache non fa niente. Bloccante.
+     */
+    fun warm(context: Context, cacheMb: Int, uri: Uri) {
+        if (YtCache.get(context, cacheMb) == null) return
+        val length = if (Yt.currentQuality() == 2) WARM_BYTES / 2 else WARM_BYTES
+        val source = factory(context, cacheMb).createDataSource()
+        try {
+            source.open(DataSpec.Builder().setUri(uri).setLength(length).build())
+            val buffer = ByteArray(16 * 1024)
+            while (source.read(buffer, 0, buffer.size) >= 0) { /* la cache scrive mentre si legge */ }
+        } finally {
+            source.close()
+        }
+    }
+
+    private const val WARM_BYTES = 256 * 1024L
+
     fun factory(context: Context, cacheMb: Int): DataSource.Factory {
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(Net.BROWSER_UA)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
+        // stesso client di ricerche e link: le connessioni restano aperte e un blocco nuovo non rifà la stretta di mano
+        val http = OkHttpDataSource.Factory(Net.client).setUserAgent(Net.BROWSER_UA)
         // i flussi di YouTube si scaricano a blocchi, con attesa e nuovo tentativo su 429 e 5xx
         val chunkedHttp = DataSource.Factory { ChunkedRangeDataSource(http.createDataSource()) }
         val upstream = DefaultDataSource.Factory(context, chunkedHttp)

@@ -54,10 +54,13 @@
 
 ### Lettore
 - Colori presi dalla copertina, scorri per cambiare brano, trascina in basso per chiudere.
+- **Forma d'onda** al posto della barra di avanzamento: si calcola una volta per brano, con il Wi-Fi o anche con i dati mobili.
+- **Coda modificabile**: trascina per riordinare, scorri per togliere un brano (con Annulla). Con *Casuale* mostra l'ordine vero.
 - **Timer di spegnimento**, coda salvabile come playlist, dissolvenza al cambio brano.
 - Informazioni a scelta sotto il titolo: formato, bitrate, canali, uscita, percorso del segnale e altro.
-- **VU meter** e **analizzatore** con spettro, livelli, fase e PPM.
-- **Avvio rapido**: il brano successivo si prepara in anticipo e la cache su disco (fino a 2 GB) evita di riscaricare i riascolti.
+- **VU meter** e **analizzatore** con spettro, spettrogramma, volume percepito in LUFS, livelli, fase e PPM.
+- **Senza rete aspetta** e riprende da sola dallo stesso punto; fino a 2 minuti di musica già pronti.
+- **Avvio rapido**: il link e l'inizio del brano successivo si preparano in anticipo e la cache su disco (fino a 2 GB) evita di riscaricare i riascolti.
 - Qualità dello streaming separata per Wi-Fi e dati mobili.
 
 ### AutoMix
@@ -69,6 +72,7 @@ Spento all'inizio: si accende in *Impostazioni › Riproduzione*. Il motore vien
 
 ### Equalizzatore e uscita audio
 - **Grafico**, **parametrico** fino a 16 filtri e **AutoEQ** con migliaia di profili di cuffie.
+- **Confronto A/B** a pari volume, **annulla** e **ripeti**.
 - Preset da importare ed esportare nei formati AutoEQ / Equalizer APO e Poweramp.
 - **Un profilo per ogni dispositivo**: altoparlante, cuffie, ogni Bluetooth, ogni DAC e Android Auto. Il cambio è automatico.
 

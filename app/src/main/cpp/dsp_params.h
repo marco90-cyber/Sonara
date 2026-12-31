@@ -52,6 +52,8 @@ struct Params {
     // finche' il volume e' sotto il rinforzo massimo.
     bool dvcOn = false; double dvcDb = 0;
 
+    double trimDb = 0;            // confronto A/B a pari volume: abbassa il lato piu' forte
+
     bool limOn = true; double limThr = -0.5, limRel = 80;
 
     bool dcOn = false;            // filtro anti-DC (10 Hz); l'app lo accende di serie
@@ -71,6 +73,7 @@ inline void apply(Params& p, const std::string& k, const std::string& v) {
     auto is = [&](const char* s) { return k == s; };
     if (is("master")) p.master = b;
     else if (is("pre")) p.preampDb = clampd(d, -24, 24);
+    else if (is("trim")) p.trimDb = clampd(d, -30, 0);
     else if (is("headroom")) p.autoHeadroom = b;
     else if (is("eq")) p.eqOn = b;
     else if (is("geq.faithful")) p.geqFaithful = b;

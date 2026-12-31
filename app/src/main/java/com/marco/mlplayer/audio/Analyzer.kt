@@ -88,8 +88,18 @@ class Analyzer {
         }
     }
 
+    /** Copia [n] campioni a partire dal numero [from] (contato come [published]). */
+    fun copyFrom(from: Long, dstL: FloatArray, dstR: FloatArray, n: Int) {
+        for (k in 0 until n) {
+            val s = ((from + k) and MASK_L).toInt()
+            dstL[k] = ringL[s]
+            dstR[k] = ringR[s]
+        }
+    }
+
     companion object {
-        const val SIZE = 16384
+        /** Abbastanza per leggere senza buchi anche a 192 kHz (0,34 s). */
+        const val SIZE = 65536
         private const val MASK_L = (SIZE - 1).toLong()
     }
 }

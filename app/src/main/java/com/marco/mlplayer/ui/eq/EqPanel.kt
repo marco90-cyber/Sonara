@@ -32,6 +32,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -157,9 +159,17 @@ fun EqPanel(env: AppEnv, appName: String, header: @Composable () -> Unit = {}) {
                 Text("DSP", color = Ml.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 Text(if (s.master) "Attivo" else "Spento · audio intatto", color = Ml.textDim, fontSize = 12.sp)
             }
+            IconButton(onClick = { env.feedback.tapScreen(); settings.undoDsp() }, enabled = settings.canUndoDsp) {
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Annulla l'ultima modifica", tint = if (settings.canUndoDsp) Ml.text else Ml.outline)
+            }
+            IconButton(onClick = { env.feedback.tapScreen(); settings.redoDsp() }, enabled = settings.canRedoDsp) {
+                Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Ripeti la modifica annullata", tint = if (settings.canRedoDsp) Ml.text else Ml.outline)
+            }
+            Spacer(Modifier.width(8.dp))
             MlSwitch(s.master) { on -> env.feedback.tapScreen(); settings.updateDsp { it.copy(master = on) } }
         }
         DeviceProfileRow(env)
+        CompareRow(env, s)
         // curva fissata: resta sopra l'elenco; scorrendo si riduce a una striscia, toccandola torna grande
         val listState = rememberLazyListState()
         val pinned = settings.curvePinned
@@ -680,6 +690,56 @@ private fun mod(key: String, s: DspSettings): ModInfo = when (key) {
             "(riduzione di diversi dB) abbassa il preamp o lascia acceso l'headroom automatico.",
         s.limiter,
     ) { d, on -> d.copy(limiter = on) }
+}
+
+// ------------------------------------------------------------------ confronto A/B
+
+/**
+ * Confronto tra due regolazioni: B parte come copia di A, ogni lato si modifica da solo. Il più forte dei due si
+ * abbassa, perché a orecchio il suono più alto sembra sempre il migliore.
+ */
+@Composable
+private fun CompareRow(env: AppEnv, s: DspSettings) {
+    val st = env.settings
+    val other = st.compareOther
+    if (other == null) {
+        Row(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+            Pill("Confronta A e B", selected = false) { env.feedback.tapScreen(); st.startCompare() }
+        }
+        return
+    }
+    // quanto va abbassato ogni lato perché si sentano forti uguale (il DSP spento non si può abbassare)
+    val (mine, theirs) = remember(s, other) {
+        val here = env.preview.loudness(s)
+        val there = env.preview.loudness(other)
+        minOf(0f, there - here) to minOf(0f, here - there)
+    }
+    LaunchedEffect(mine) { st.setCompareTrim(mine) }
+    val side = st.compareSide
+    fun choose(i: Int) {
+        env.feedback.tapScreen()
+        if (i != side) st.flipCompare(theirs)
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+            .clip(RoundedCornerShape(16.dp)).background(Ml.panel).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Pill("A", side == 0) { choose(0) }
+        Pill("B", side == 1) { choose(1) }
+        val quiet = minOf(mine, theirs)
+        val louder = if ((mine < theirs) == (side == 0)) "A" else "B"
+        val bypassLouder = if (mine < theirs) !s.master else !other.master
+        Text(
+            when {
+                quiet > -0.05f -> "Volume uguale. Modifica un lato e passa dall'uno all'altro."
+                bypassLouder -> "$louder ha il DSP spento e suona più forte di ${fmt1(-quiet)} dB"
+                else -> "A pari volume: $louder abbassato di ${fmt1(-quiet)} dB"
+            },
+            color = Ml.textDim, fontSize = 12.sp, lineHeight = 15.sp, modifier = Modifier.weight(1f),
+        )
+        Pill("Tieni ${if (side == 0) "A" else "B"}", selected = false, accent = true) { env.feedback.tapScreen(); st.stopCompare() }
+    }
 }
 
 // ------------------------------------------------------------------ curva e toni

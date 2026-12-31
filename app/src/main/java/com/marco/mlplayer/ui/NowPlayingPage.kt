@@ -28,9 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,24 +58,18 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Timeline
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -100,6 +91,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.marco.mlplayer.audio.TrackWaves
 import com.marco.mlplayer.data.Track
 import com.marco.mlplayer.data.rememberCover
 import com.marco.mlplayer.ui.automix.AutoMixBadge
@@ -107,7 +99,6 @@ import com.marco.mlplayer.ui.automix.AutoMixPopupHost
 import com.marco.mlplayer.ui.automix.AutoMixPopupState
 import com.marco.mlplayer.ui.automix.PlayProgress
 import com.marco.mlplayer.ui.automix.autoMixIdentity
-import com.marco.mlplayer.util.dayMonth
 import com.marco.mlplayer.util.khz
 import com.marco.mlplayer.util.mmss
 import com.marco.mlplayer.yt.Yt
@@ -172,7 +163,8 @@ fun NowPlayingPage(env: AppEnv) {
                 Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Abbassa il lettore")
             }
             Text(
-                if (t != null && e.queueSize > 0) "Brano ${e.queueIndex + 1} di ${e.queueSize}" else "In riproduzione",
+                if (e.waitingNetwork) "In attesa della rete…"
+                else if (t != null && e.queueSize > 0) "Brano ${e.queueIndex + 1} di ${e.queueSize}" else "In riproduzione",
                 style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f)
             )
             var timerDialog by remember { mutableStateOf(false) }
@@ -354,16 +346,25 @@ fun NowPlayingPage(env: AppEnv) {
             // avanzamento
             Column {
                 val frac = if (drag >= 0f) drag else if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
-                Slider(
+                val seek = {
+                    if (drag >= 0f) {
+                        e.seekToFraction(drag)
+                        pos = (drag * dur).toLong()
+                    }
+                    drag = -1f
+                }
+                val waves = env.app.waves
+                val waveMode = env.settings.waveMode
+                LaunchedEffect(t?.id, dur > 0, waveMode) { if (t != null) waves.request(t, e.player.duration.takeIf { it > 0 } ?: t.durationMs) }
+                val bars = if (t != null && waveMode != TrackWaves.OFF) waves.of(t.id) else null
+                if (bars != null) WaveSeekBar(
+                    bars, frac, onChange = { drag = it }, onFinished = seek,
+                    description = "${mmss((frac * dur).toLong())} di ${mmss(dur)}",
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                ) else Slider(
                     value = frac,
                     onValueChange = { drag = it },
-                    onValueChangeFinished = {
-                        if (drag >= 0f) {
-                            e.seekToFraction(drag)
-                            pos = (drag * dur).toLong()
-                        }
-                        drag = -1f
-                    },
+                    onValueChangeFinished = seek,
                     enabled = t != null,
                     modifier = Modifier.fillMaxWidth().height(28.dp),
                 )
@@ -446,61 +447,6 @@ fun NowPlayingPage(env: AppEnv) {
 
             PlayerExtraInfo(env, t)
         }
-    }
-}
-
-/** Coda di riproduzione: tocca un brano per saltarci. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun QueueSheet(env: AppEnv) {
-    val e = env.engine
-    val cs = MaterialTheme.colorScheme
-    val tracks = e.queueTracks
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = (e.queueIndex - 2).coerceAtLeast(0))
-    var saving by remember { mutableStateOf(false) }
-    val queueItems = tracks.mapNotNull { Yt.itemOf(it) }
-    ModalBottomSheet(onDismissRequest = { env.showQueue = false }, sheetState = state, containerColor = cs.surfaceContainerLow) {
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Coda · ${tracks.size} brani",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(
-                enabled = queueItems.isNotEmpty(),
-                onClick = { saving = true },
-            ) { Text("Salva come playlist") }
-        }
-        LazyColumn(state = list, modifier = Modifier.fillMaxWidth()) {
-            itemsIndexed(tracks) { i, tr ->
-                val now = i == e.queueIndex
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            tr.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (now) cs.primary else cs.onSurface,
-                            fontWeight = if (now) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    },
-                    supportingContent = if (tr.artist.isNotBlank()) ({ Text(tr.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) }) else null,
-                    leadingContent = {
-                        Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
-                            if (now) Icon(Icons.Filled.GraphicEq, null, tint = cs.primary)
-                            else Text("${i + 1}", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-                        }
-                    },
-                    colors = ListItemDefaults.colors(containerColor = cs.surfaceContainerLow),
-                    modifier = Modifier.clickable { env.feedback.tapScreen(); e.playAt(i) }
-                )
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-    }
-    if (saving) NameDialog("Salva la coda come playlist", "Coda del ${dayMonth()}", "Salva", onDismiss = { saving = false }) { name ->
-        val p = env.app.ytStore.createPlaylist(name, queueItems)
-        saving = false
-        env.message = "Playlist «${p.name}» creata con ${p.items.size} brani"
     }
 }
 

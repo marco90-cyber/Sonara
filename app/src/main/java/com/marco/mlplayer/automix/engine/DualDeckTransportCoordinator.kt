@@ -505,12 +505,10 @@ class DualDeckTransportCoordinator(
             return
         }
         tempoOwned = deck to target
-        // Sonara, modalità DJ: con scarti fino al 20% si torna piano piano (3 s ogni 1%), solo mentre suona.
-        val steps = if (settings.djMode) {
-            (abs(from - target.speed) * 100f * DJ_GLIDE_MS_PER_PERCENT / GLIDE_STEP_MS).toInt().coerceAtLeast(GLIDE_STEPS)
-        } else {
-            GLIDE_STEPS
-        }
+        // Sonara: si torna alla velocità originale piano piano (3 s ogni 1% in modalità DJ, dove gli scarti arrivano
+        // al 20%, 2 s altrimenti), solo mentre suona: in 4 secondi fissi un 6% si sentiva.
+        val msPerPercent = if (settings.djMode) DJ_GLIDE_MS_PER_PERCENT else GLIDE_MS_PER_PERCENT
+        val steps = (abs(from - target.speed) * 100f * msPerPercent / GLIDE_STEP_MS).toInt().coerceAtLeast(GLIDE_STEPS)
         tempoRestore = scope.launch {
             var step = 0
             while (step < steps) {
@@ -534,7 +532,7 @@ class DualDeckTransportCoordinator(
     private fun requestAnalysis(key: String, track: PlayableTrack, item: MediaItem) {
         if (analyzer.isSettled(key)) return
         val input = analysisInput?.invoke(item) ?: return
-        val window = if (key.endsWith("#djbt")) AcousticSignatureExtractor.DJ_WINDOW_MS else AcousticSignatureExtractor.WINDOW_MS
+        val window = if (key.endsWith("#djbt")) AcousticSignatureExtractor.djWindowMs(track.title, track.durationMs) else AcousticSignatureExtractor.WINDOW_MS
         analyzer.request(key, track, input, window)
     }
 
@@ -841,6 +839,7 @@ class DualDeckTransportCoordinator(
         private const val GLIDE_STEPS = 40
         private const val GLIDE_STEP_MS = 100L
         private const val DJ_GLIDE_MS_PER_PERCENT = 3_000f
+        private const val GLIDE_MS_PER_PERCENT = 2_000f
         private const val BPM_DISPLAY_CONFIDENCE = 0.6f
         private const val KEY_DISPLAY_CONFIDENCE = 0.5f
 

@@ -39,6 +39,16 @@ class TrackAnalyzerTest {
         assertTrue("last beat off by ${minOf(offset, grid.beatMs - offset)}ms", minOf(offset, grid.beatMs - offset) <= 40.0)
     }
 
+    /** Un errore di tempo piccolo si accumula: dopo 40 secondi la griglia deve essere ancora sulla cassa. */
+    @Test
+    fun normalWindow_staysOnTheBeatToTheEnd() {
+        for (bpm in listOf(97.3, 123.46, 127.93)) {
+            val analysis = TrackAnalyzer.analyze(AutoMixSignals.song(bpm, 40.0, 0.37), RATE, 0.0)
+            val grid = requireNotNull(analysis.grid) { "no grid" }
+            assertEquals(bpm, grid.bpm.toDouble(), bpm * 0.0004)
+        }
+    }
+
     @Test
     fun timestampsFollowTheWindowStart() {
         val analysis = TrackAnalyzer.analyze(AutoMixSignals.song(120.0, 30.0, 0.0), RATE, 200_000.0)

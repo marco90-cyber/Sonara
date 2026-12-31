@@ -82,8 +82,12 @@ class AcousticSignatureExtractor(
     private fun markFailed(key: String, input: AnalysisInput) {
         // il link di YouTube può essere scaduto o rifiutato: al prossimo giro se ne chiede uno nuovo
         val uri = input.dataSpec.uri
-        if (uri.scheme == "yt") Yt.invalidate(uri.schemeSpecificPart.orEmpty())
         val count = attempts.merge(key, 1, Int::plus)!!
+        if (uri.scheme == "yt") {
+            val id = uri.schemeSpecificPart.orEmpty()
+            // rileggere lo script di YouTube rallenta anche il brano che sta per partire: solo se il link nuovo non basta
+            if (count == 1) Yt.forget(id) else Yt.invalidate(id)
+        }
         retryAt[key] = System.currentTimeMillis() + count * RETRY_DELAY_MS
         if (count >= MAX_ATTEMPTS) failed += key
     }
@@ -157,8 +161,17 @@ class AcousticSignatureExtractor(
 
     companion object {
         const val WINDOW_MS = 40_000L
-        /** Modalità DJ: 64 battute a 120-128 BPM sono circa due minuti. */
+        /** Modalità DJ sui brani normali: bastano per 24 battute. */
         const val DJ_WINDOW_MS = 60_000L
+        /** Modalità DJ sugli Extended Mix: 64 battute a 120-128 BPM sono circa due minuti. */
+        const val DJ_LONG_WINDOW_MS = 135_000L
+        private const val DJ_LONG_TRACK_MS = 285_000L
+
+        /** Quanto analizzare all'inizio e alla fine: gli intro e outro lunghi li hanno solo gli Extended Mix. */
+        fun djWindowMs(title: String, durationMs: Long?): Long {
+            val extended = title.contains("extended", ignoreCase = true) || title.contains("club mix", ignoreCase = true)
+            return if (extended || (durationMs ?: 0L) >= DJ_LONG_TRACK_MS) DJ_LONG_WINDOW_MS else DJ_WINDOW_MS
+        }
         private const val DJ_ANALYSIS_TIMEOUT_MS = 150_000L
         private const val ANALYSIS_TIMEOUT_MS = 60_000L
         private const val MAX_ATTEMPTS = 3

@@ -255,7 +255,7 @@ private:
         const double cut = p.dvcOn ? std::max(0.0, head + vol) : head;
         headroomDb_ = cut;
         dvcDb_ = vol;
-        inDb_ = p.preampDb + peqPre + vol - cut;
+        inDb_ = p.preampDb + p.trimDb + peqPre + vol - cut;
         inTarget_ = dbToLin(inDb_);
 
         // moduli

@@ -513,6 +513,15 @@ static void testParametric() {
     CHECK(std::fabs(h.responseDb(1000)) < 0.05 && h.responseDb(30) < -18, MSG("parametrico: spento ignorato, passa-alto %.1f dB a 30 Hz", h.responseDb(30)));
 }
 
+static void testTrim() {
+    // confronto A/B: la correzione abbassa tutto della stessa misura e non cambia l'headroom automatico
+    Engine a; a.configure(48000, 2); a.setParams("master=1;headroom=1;eq=0;peq=1;peq.t=0;peq.f=1000;peq.g=6;peq.q=1");
+    Engine b; b.configure(48000, 2); b.setParams("master=1;headroom=1;eq=0;peq=1;peq.t=0;peq.f=1000;peq.g=6;peq.q=1;trim=-3.5");
+    CHECK(std::fabs(a.inputGainDb() - b.inputGainDb() - 3.5) < 1e-6, MSG("trim: %.2f dB", b.inputGainDb() - a.inputGainDb()));
+    CHECK(std::fabs(a.headroomDb() - b.headroomDb()) < 1e-6, "trim: headroom invariato");
+    CHECK(std::fabs(gainDbAt(ON + "trim=-6", 1000) + 6) < 0.05, "trim: -6 dB sul suono");
+}
+
 int main() {
     testBypass();
     testPcm24();
@@ -534,6 +543,7 @@ int main() {
     testClarity();
     testSoftKnee();
     testParametric();
+    testTrim();
     benchmark();
     if (failures) { std::printf("\n%d TEST FALLITI\n", failures); return 1; }
     std::printf("\nTUTTI I TEST NATIVI SUPERATI\n");

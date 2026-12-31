@@ -5,6 +5,7 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.os.Bundle
 import com.marco.mlplayer.audio.AudioEngine
+import com.marco.mlplayer.audio.TrackWaves
 import com.marco.mlplayer.connect.Connect
 import com.marco.mlplayer.data.Library
 import com.marco.mlplayer.data.Region
@@ -39,6 +40,8 @@ class MLPlayerApp : Application() {
         private set
     lateinit var engine: AudioEngine
         private set
+    /** Forme d'onda dei brani per la barra del lettore. */
+    val waves by lazy { TrackWaves(this, settings, appScope) }
     lateinit var feedback: Feedback
         private set
     lateinit var ytStore: YtStore

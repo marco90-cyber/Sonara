@@ -6,6 +6,9 @@ import android.content.Context
 import android.database.ContentObserver
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -156,7 +159,11 @@ class AudioEngine(
         syncAutoMix()
     }
 
+    /** Sale quando la coda o il suo ordine cambiano: la schermata Coda si ridisegna. */
+    var queueRevision by mutableIntStateOf(0)
+        private set
     private var queue: List<Track> = emptyList()
+        set(value) { field = value; queueRevision++ }
 
     // ------------------------------------------------------------------ deck
 
@@ -164,6 +171,7 @@ class AudioEngine(
         val processor = EqAudioProcessor(analyzer)
         processor.metering = primary
         processor.setSettings(settings.dsp)
+        processor.trimDb = settings.compareTrimDb
         lateinit var sink: ProcessingAudioSink
         val factory = object : DefaultRenderersFactory(app) {
             override fun buildAudioSink(
@@ -186,12 +194,14 @@ class AudioEngine(
         val exo = ExoPlayer.Builder(app, factory)
             // i brani "yt:<id>" vengono risolti in un link audio solo all'apertura del flusso
             .setMediaSourceFactory(DefaultMediaSourceFactory(YtDataSource.factory(app, settings.cacheMb)))
-            // il brano parte con 1 s di audio già pronto (di solito 2,5 s); il buffer può arrivare a 60 s
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 60_000, 1_000, 3_000).build())
+            // il brano parte con 1 s di audio già pronto (di solito 2,5 s); si tengono da 1 a 2 minuti pronti, così
+            // gallerie e zone senza campo non si sentono (2 minuti sono circa 2,5 MB)
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(60_000, 120_000, 1_000, 3_000).build())
             // il focus audio e lo scollegamento delle cuffie li gestisce solo il deck attivo
             .setAudioAttributes(mediaAttributes, primary)
             .setHandleAudioBecomingNoisy(primary)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
+            // a schermo spento resta sveglio anche il Wi-Fi, altrimenti il flusso rallenta
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         exo.addAnalyticsListener(trackListener)
         val fader = FadingPlayer(exo, { settings.dsp.fades }) { settings.volume }
@@ -355,13 +365,7 @@ class AudioEngine(
         val old = active
         val o = old.player
         // stesso ordine di riproduzione, anche con «Casuale»
-        val order = ArrayList<Int>()
-        val timeline = o.currentTimeline
-        var i = timeline.getFirstWindowIndex(o.shuffleModeEnabled)
-        while (i != C.INDEX_UNSET) {
-            order.add(i)
-            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, o.shuffleModeEnabled)
-        }
+        val order = orderOf(o)
         if (order.size == incoming.mediaItemCount && order.isNotEmpty()) {
             incoming.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
         }
@@ -425,6 +429,10 @@ class AudioEngine(
         settings.onDspChanged = { cfg ->
             eqProcessor.setSettings(cfg)
             standby?.processor?.setSettings(cfg)
+        }
+        settings.onCompareTrimChanged = { db ->
+            eqProcessor.trimDb = db
+            standby?.processor?.trimDb = db
         }
         // ogni uscita ha il suo equalizzatore
         eqSwitcher = DeviceEqSwitcher(app, settings, outputMonitor, outputs)
@@ -516,6 +524,8 @@ class AudioEngine(
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                 shuffleOn = shuffleModeEnabled
                 settings.shuffle = shuffleModeEnabled
+                queueRevision++
+                prefetchNext()
             }
 
             override fun onRepeatModeChanged(mode: Int) {
@@ -543,8 +553,13 @@ class AudioEngine(
                     player.play()
                     return
                 }
-                // link YouTube scaduto o rifiutato: lo ricavo di nuovo e riprovo una volta
                 val cur = currentTrack
+                // senza rete saltare i brani non serve: si aspetta qui e si riprende dallo stesso punto
+                if (cur != null && cur.uri.startsWith("yt:") && error.errorCode in 2000..2999 && offline(retried = ytRetryFor == cur.uri)) {
+                    waitForNetwork()
+                    return
+                }
+                // link YouTube scaduto o rifiutato: lo ricavo di nuovo e riprovo una volta
                 if (cur != null && cur.uri.startsWith("yt:") && ytRetryFor != cur.uri) {
                     ytRetryFor = cur.uri
                     Yt.invalidate(cur.uri.removePrefix("yt:"))
@@ -569,7 +584,12 @@ class AudioEngine(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 AppLog.i("Audio", "Stato player: $playbackState (1=inattivo 2=buffering 3=pronto 4=finito)")
-                if (playbackState == Player.STATE_READY) { consecutiveErrors = 0; ytRetryFor = null }
+                if (playbackState == Player.STATE_READY) {
+                    consecutiveErrors = 0
+                    ytRetryFor = null
+                    stopWaitingNetwork()
+                    prefetchNext()
+                }
             }
         })
         listen(object : Player.Listener {
@@ -604,6 +624,47 @@ class AudioEngine(
         } catch (e: Throwable) {
             AppLog.e("Audio", "Servizio di riproduzione non collegato", e)
         }
+    }
+
+    // ------------------------------------------------------------------ rete assente
+
+    /** La riproduzione è ferma perché manca la rete: riparte da sola quando torna. */
+    var waitingNetwork by mutableStateOf(false)
+        private set
+    private val connectivity by lazy { app.getSystemService(ConnectivityManager::class.java) }
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    /** Nessuna rete, oppure una rete che Android non dà per funzionante e su cui si è già riprovato. */
+    private fun offline(retried: Boolean): Boolean = runCatching {
+        val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        caps == null || (retried && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+    }.getOrDefault(false)
+
+    private fun waitForNetwork() {
+        waitingNetwork = true
+        if (networkCallback != null) return
+        AppLog.w("Audio", "Rete assente: riprendo da qui quando torna")
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                if (networkCallback !== this || !networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return
+                stopWaitingNetwork()
+                AppLog.i("Audio", "Rete tornata: riprendo la riproduzione")
+                // i link valgono solo per la rete con cui sono stati chiesti
+                currentTrack?.uri?.takeIf { it.startsWith("yt:") }?.let { Yt.forget(it.removePrefix("yt:")) }
+                // riparte dallo stesso punto; se nel frattempo hai messo in pausa, resta in pausa
+                if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) player.prepare()
+            }
+        }
+        networkCallback = cb
+        runCatching { connectivity.registerDefaultNetworkCallback(cb, main) }
+            .onFailure { networkCallback = null; AppLog.w("Audio", "Attesa della rete non disponibile", it) }
+    }
+
+    private fun stopWaitingNetwork() {
+        waitingNetwork = false
+        val cb = networkCallback ?: return
+        networkCallback = null
+        runCatching { connectivity.unregisterNetworkCallback(cb) }
     }
 
     private var playCounter: Runnable? = null
@@ -745,10 +806,12 @@ class AudioEngine(
 
     /** Prepara in anticipo il link del brano che verrà dopo, così il passaggio non ha attese. */
     private fun prefetchNext() {
+        // prima il brano che deve suonare adesso: quello dopo si prepara quando questo è partito
+        if (player.playbackState != Player.STATE_READY) return
         val n = player.nextMediaItemIndex
         if (n == C.INDEX_UNSET || n < 0 || n >= player.mediaItemCount) return
         val uri = player.getMediaItemAt(n).localConfiguration?.uri ?: return
-        if (uri.scheme == "yt") Yt.prefetch(uri.schemeSpecificPart.orEmpty())
+        if (uri.scheme == "yt") Yt.prefetch(uri.schemeSpecificPart.orEmpty()) { YtDataSource.warm(app, settings.cacheMb, uri) }
     }
 
     fun playQueue(tracks: List<Track>, startIndex: Int, shuffle: Boolean = false) {
@@ -760,17 +823,77 @@ class AudioEngine(
 
     /** La coda nell'ordine in cui suona (con «Casuale» acceso è quello mescolato) e la posizione del brano attuale. */
     fun playOrder(): Pair<List<Track>, Int> {
-        val timeline = player.currentTimeline
-        if (queue.isEmpty() || timeline.isEmpty) return emptyList<Track>() to 0
-        val out = ArrayList<Track>()
-        var current = 0
-        var i = timeline.getFirstWindowIndex(player.shuffleModeEnabled)
+        val order = queueOrder()
+        return order.map { queue[it] } to order.indexOf(player.currentMediaItemIndex).coerceAtLeast(0)
+    }
+
+    /** Posizioni in coda nell'ordine in cui suonano (con «Casuale» acceso è quello mescolato). */
+    fun queueOrder(): List<Int> = orderOf(player).filter { it in queue.indices }
+
+    private fun orderOf(p: Player): List<Int> {
+        val timeline = p.currentTimeline
+        val out = ArrayList<Int>(timeline.windowCount)
+        var i = timeline.getFirstWindowIndex(p.shuffleModeEnabled)
         while (i != C.INDEX_UNSET && out.size < timeline.windowCount) {
-            if (i == player.currentMediaItemIndex) current = out.size
-            queue.getOrNull(i)?.let { out.add(it) }
-            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+            out.add(i)
+            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, p.shuffleModeEnabled)
         }
-        return out to current
+        return out
+    }
+
+    /** Sposta un brano della coda; [from] e [to] sono posizioni in [queueOrder]. */
+    fun moveInQueue(from: Int, to: Int) {
+        val order = queueOrder()
+        if (from == to || from !in order.indices || to !in order.indices || order.size != player.mediaItemCount) return
+        coordinator.endTransition()
+        if (player.shuffleModeEnabled) {
+            setPlayOrder(order.toMutableList().apply { add(to, removeAt(from)) })
+        } else {
+            queue = queue.toMutableList().apply { add(to, removeAt(from)) }
+            player.moveMediaItem(from, to)
+        }
+        queueEdited()
+    }
+
+    /** Un brano tolto dalla coda, per poterlo rimettere dov'era. */
+    class RemovedTrack(val track: Track, internal val index: Int, internal val position: Int)
+
+    /** Toglie il brano alla posizione [position] di [queueOrder]; quello che suona resta (null). */
+    fun removeFromQueue(position: Int): RemovedTrack? {
+        val i = queueOrder().getOrNull(position) ?: return null
+        if (i == player.currentMediaItemIndex || queue.size != player.mediaItemCount) return null
+        coordinator.endTransition()
+        val removed = RemovedTrack(queue[i], i, position)
+        queue = queue.toMutableList().apply { removeAt(i) }
+        player.removeMediaItem(i)
+        queueEdited()
+        return removed
+    }
+
+    fun restoreToQueue(r: RemovedTrack) {
+        if (queue.isEmpty() || queue.size != player.mediaItemCount) return
+        coordinator.endTransition()
+        val i = r.index.coerceIn(0, queue.size)
+        queue = queue.toMutableList().apply { add(i, r.track) }
+        player.addMediaItem(i, toMediaItem(r.track))
+        if (player.shuffleModeEnabled) {
+            val order = queueOrder().toMutableList().apply { remove(i) }
+            order.add(r.position.coerceIn(0, order.size), i)
+            setPlayOrder(order)
+        }
+        queueEdited()
+    }
+
+    private fun setPlayOrder(order: List<Int>) {
+        if (order.size == player.mediaItemCount) player.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
+    }
+
+    /** Dopo una modifica della coda: il deck di AutoMix la ricarica e si prepara il nuovo brano successivo. */
+    private fun queueEdited() {
+        standby?.player?.clearMediaItems()
+        queueRevision++
+        updateCurrent()
+        prefetchNext()
     }
 
     /** Sta suonando, o suonerà appena pronto. */
@@ -794,7 +917,6 @@ class AudioEngine(
         player.prepare()
         if (play) player.play() else player.pause()
         updateCurrent()
-        prefetchNext()
         AppLog.i("Audio", "Coda di ${tracks.size} brani, avvio da #$start (${tracks[start].title})")
     }
 

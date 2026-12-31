@@ -317,6 +317,16 @@ object TrackAnalyzer {
             }
             step++
         }
+        // Sonara: passi dello 0,1% lasciano scivolare la griglia di 20 ms in 40 s; con 0,01% resta sulle casse fino in fondo.
+        val rough = bestPeriod
+        for (fine in -10..10) {
+            val period = rough * (1.0 + fine / 10_000.0)
+            val score = bestPhase(novelty, period, 0, novelty.size).second
+            if (score > bestScore) {
+                bestScore = score
+                bestPeriod = period
+            }
+        }
         return gridAt(novelty, bass, framesPerSecond, bestPeriod, null)
     }
 

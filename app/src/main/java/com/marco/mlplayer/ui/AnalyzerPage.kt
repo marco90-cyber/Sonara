@@ -1,6 +1,8 @@
 package com.marco.mlplayer.ui
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,19 +45,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.marco.mlplayer.audio.Analyzer
 import com.marco.mlplayer.audio.Fft
+import com.marco.mlplayer.audio.LoudnessMeter
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -129,6 +138,15 @@ private class AnalyzerState {
     var gCount = 0
     var corr = 0f
 
+    // volume percepito: ha bisogno di tutti i campioni, non solo degli ultimi
+    val loud = LoudnessMeter()
+    private var loudPos = -1L
+    @Volatile private var loudReset = false
+    private val loudL = FloatArray(4096)
+    private val loudR = FloatArray(4096)
+
+    val spec = Spectrogram()
+
     private val pk = FloatArray(2)
     private val l = FloatArray(NFFT)
     private val r = FloatArray(NFFT)
@@ -144,6 +162,22 @@ private class AnalyzerState {
             tpMax[c] = FLOOR; rmsMax[c] = FLOOR; ppmMax[c] = FLOOR; barHold[c] = FLOOR
         }
         for (i in 0 until NB) bandPeak[i] = FLOOR
+        resetLoudness()
+    }
+
+    fun resetLoudness() { loudReset = true }
+
+    private fun readLoudness(an: Analyzer) {
+        val end = an.published
+        if (loudReset) { loudReset = false; loud.reset(); loudPos = end }
+        // rimasti troppo indietro (telefono sotto sforzo): si riparte da adesso, prima che i campioni siano riscritti
+        if (loudPos < 0 || loudPos > end || end - loudPos > Analyzer.SIZE * 3 / 4) loudPos = end
+        while (loudPos < end) {
+            val n = minOf(end - loudPos, loudL.size.toLong()).toInt()
+            an.copyFrom(loudPos, loudL, loudR, n)
+            loud.push(loudL, loudR, n, an.sampleRate)
+            loudPos += n
+        }
     }
 
     fun update(an: Analyzer, sel: Int) {
@@ -168,6 +202,7 @@ private class AnalyzerState {
     }
 
     private fun step(an: Analyzer) {
+        readLoudness(an)
         val pub = an.published
         val fresh = pub != lastPub && pub > NFFT
         lastPub = pub
@@ -250,6 +285,7 @@ private class AnalyzerState {
             im[i] = 0f
         }
         fft.transform(re, im)
+        spec.add(re, im, NFFT, an.sampleRate)
         val binHz = an.sampleRate.toFloat() / NFFT
         val half = NFFT / 2 - 1
         val norm = 16f / (NFFT.toFloat() * NFFT) / 1.5f
@@ -270,6 +306,53 @@ private class AnalyzerState {
             if (bands[i] >= bandPeak[i]) { bandPeak[i] = bands[i]; bandPeakT[i] = 0 }
             else if (++bandPeakT[i] > 45) bandPeak[i] = max(FLOOR, bandPeak[i] - 0.5f)
         }
+    }
+}
+
+/** Immagine dello spettro nel tempo, scritta una colonna alla volta in circolo. */
+private class Spectrogram {
+    private val bitmap: Bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+    val image = bitmap.asImageBitmap()
+    /** Prossima colonna da scrivere (la più vecchia). */
+    @Volatile var column = 0
+        private set
+    /** Colore per ogni livello 0..255. */
+    @Volatile var palette = IntArray(256)
+    private val pixels = IntArray(H)
+    private var rate = 0
+    private val lo = IntArray(H)
+    private val hi = IntArray(H)
+
+    fun add(re: FloatArray, im: FloatArray, n: Int, sampleRate: Int) {
+        if (sampleRate <= 0) return
+        if (sampleRate != rate) {
+            rate = sampleRate
+            for (y in 0 until H) {
+                // riga 0 in alto = 20 kHz, ultima = 20 Hz, a passi uguali in ottave
+                fun hz(row: Float) = 20f * 1000f.pow(1f - row / H)
+                lo[y] = (hz(y + 1f) * n / sampleRate).roundToInt().coerceIn(1, n / 2 - 1)
+                hi[y] = (hz(y.toFloat()) * n / sampleRate).roundToInt().coerceIn(lo[y], n / 2 - 1)
+            }
+        }
+        val norm = 16f / (n.toFloat() * n)
+        val colors = palette
+        for (y in 0 until H) {
+            var p = 0f
+            for (b in lo[y]..hi[y]) p = max(p, re[b] * re[b] + im[b] * im[b])
+            val db = 10f * log10(p * norm + 1e-12f)
+            pixels[y] = colors[((db - MIN_DB) / (MAX_DB - MIN_DB) * 255f).roundToInt().coerceIn(0, 255)]
+        }
+        bitmap.setPixels(pixels, 0, 1, column, 0, 1, H)
+        column = (column + 1) % W
+    }
+
+    companion object {
+        const val W = 240
+        const val H = 128
+        /** Un passo ogni 33 ms più il tempo di calcolo. */
+        const val SECONDS = 8
+        private const val MIN_DB = -90f
+        private const val MAX_DB = -15f
     }
 }
 
@@ -298,6 +381,7 @@ fun AnalyzerPage(env: AppEnv) {
         }
     }
     LaunchedEffect(env.analyzerResetToken) { st.reset() }
+    LaunchedEffect(env.engine.currentTrack?.id) { st.resetLoudness() }
 
     val sens = env.settings.analyzerSens.toFloat()
     Column(Modifier.fillMaxSize()) {
@@ -316,6 +400,8 @@ fun AnalyzerPage(env: AppEnv) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SpectrumCard(env, st, sens)
+            SpectrogramCard(st)
+            LoudnessCard(st)
             LevelsCard(st, sens)
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PhaseCard(st, sens, Modifier.weight(1f).fillMaxHeight())
@@ -409,6 +495,78 @@ private fun SpectrumCard(env: AppEnv, st: AnalyzerState, sens: Float) {
             Text(st.txtBand, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             Text(st.txtBandVal, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         }
+    }
+}
+
+/** Spettro nel tempo: il nuovo entra da destra, in basso i bassi, più chiaro o acceso = più forte. */
+@Composable
+private fun SpectrogramCard(st: AnalyzerState) {
+    val cs = MaterialTheme.colorScheme
+    val hot = hotColor()
+    val lut = remember(cs) {
+        val stops = listOf(0f to cs.surfaceContainerHighest, 0.45f to cs.primary, 0.8f to hot, 1f to cs.onSurface)
+        IntArray(256) { i ->
+            val v = i / 255f
+            val b = stops.indexOfFirst { it.first >= v }.coerceAtLeast(1)
+            val (x0, c0) = stops[b - 1]
+            val (x1, c1) = stops[b]
+            lerp(c0, c1, ((v - x0) / (x1 - x0)).coerceIn(0f, 1f)).toArgb()
+        }
+    }
+    SideEffect { st.spec.palette = lut }
+    AnCard("Spettrogramma", "ultimi ${Spectrogram.SECONDS} s") {
+        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(8.dp)).background(cs.surfaceContainerHighest)) {
+            Canvas(Modifier.fillMaxSize()) {
+                st.tick
+                val img = st.spec.image
+                val col = st.spec.column
+                val w = size.width.roundToInt()
+                val h = size.height.roundToInt()
+                // la colonna più vecchia è quella che sta per essere riscritta: si disegna da lì, a sinistra
+                val older = Spectrogram.W - col
+                val split = (w.toLong() * older / Spectrogram.W).toInt()
+                if (older > 0) drawImage(img, IntOffset(col, 0), IntSize(older, Spectrogram.H), IntOffset.Zero, IntSize(split, h))
+                if (col > 0) drawImage(img, IntOffset.Zero, IntSize(col, Spectrogram.H), IntOffset(split, 0), IntSize(w - split, h))
+            }
+            Column(Modifier.fillMaxHeight().padding(horizontal = 6.dp, vertical = 2.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                for (l in listOf("20k", "3k", "600", "100", "20")) {
+                    Text(l, style = MaterialTheme.typography.labelSmall, color = cs.onSurface.copy(alpha = 0.7f))
+                }
+            }
+        }
+    }
+}
+
+private fun fmtLufs(v: Float): String = if (v <= -70f) "—" else String.format(Locale.ITALY, "%.1f", v).replace("-", "−")
+
+/** Volume percepito (EBU R128), misurato su quello che esce dopo l'equalizzatore. */
+@Composable
+private fun LoudnessCard(st: AnalyzerState) {
+    val cs = MaterialTheme.colorScheme
+    @Suppress("UNUSED_VARIABLE") val t = st.tick
+    AnCard("Volume percepito", "LUFS") {
+        Row(Modifier.fillMaxWidth()) {
+            for ((label, v) in listOf(
+                "Adesso" to st.loud.momentary, "Ultimi 3 s" to st.loud.shortTerm, "Media brano" to st.loud.integrated,
+            )) Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                Text(fmtLufs(v), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
+            }
+        }
+        Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+            st.tick
+            val r = CornerRadius(size.height / 2f)
+            fun x(v: Float) = size.width * ((v + 40f) / 40f).coerceIn(0f, 1f)
+            drawRoundRect(cs.surfaceContainerHighest, cornerRadius = r)
+            val v = x(st.loud.shortTerm)
+            if (v > 0f) drawRoundRect(cs.primary, size = Size(v.coerceAtLeast(size.height), size.height), cornerRadius = r)
+            // riferimento dei servizi di streaming
+            drawRect(cs.tertiary, Offset(x(-14f) - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height))
+        }
+        Text(
+            "La tacca è a −14 LUFS, il riferimento di YouTube. La media parte da quando apri questa pagina e riparte a ogni brano.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
     }
 }
 

@@ -113,9 +113,9 @@ data class DspSettings(
     /** Frequenze delle bande attuali. */
     val freqs: List<Float> get() = freqsFor(bands)
 
-    /** Testo per il motore nativo. [volume] volume del telefono 0..1 lineare. */
-    fun toNative(volume: Double = 1.0): String =
-        (if (autoEqOn) forAutoEq() else this).nativeText(volume)
+    /** Testo per il motore nativo. [volume] volume del telefono 0..1 lineare, [trimDb] correzione del confronto A/B. */
+    fun toNative(volume: Double = 1.0, trimDb: Float = 0f): String =
+        (if (autoEqOn) forAutoEq() else this).nativeText(volume, trimDb)
 
     /**
      * Con AutoEQ acceso suonano solo i filtri della cuffia e i moduli di livello e protezione (volume
@@ -128,13 +128,14 @@ data class DspSettings(
         loudness = false, clarity = false, autoHeadroom = false, autoEqOn = false,
     )
 
-    private fun nativeText(volume: Double): String {
+    private fun nativeText(volume: Double, trimDb: Float): String {
         val sb = StringBuilder(1024)
         fun put(k: String, v: Any) { sb.append(k).append('=').append(v).append(';') }
         fun f(v: Float) = String.format(Locale.US, "%.4f", v)
         fun b(v: Boolean) = if (v) 1 else 0
         put("master", b(master))
         put("pre", f(if (preampOn) preampDb else 0f))
+        put("trim", f(trimDb))
         put("headroom", b(autoHeadroom))
         val para = eq && eqMode != EQ_GRAPHIC
         put("eq", b(eq && !para)); put("geq.faithful", b(faithful)); put("geq.n", bands)

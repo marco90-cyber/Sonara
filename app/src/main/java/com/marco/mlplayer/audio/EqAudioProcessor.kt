@@ -62,6 +62,10 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
     @Volatile var listenVolume: Double = 1.0
         set(value) { if (abs(field - value) > 1e-4) { field = value; configVersion++ } }
 
+    /** Correzione di volume del confronto A/B dell'equalizzatore (dB, <= 0). */
+    @Volatile var trimDb: Float = 0f
+        set(value) { if (field != value) { field = value; configVersion++ } }
+
     private var appliedVersion = -1
     private var sampleRate = 0
     private var channels = 0
@@ -137,7 +141,7 @@ class EqAudioProcessor(private val analyzer: Analyzer) : BaseAudioProcessor() {
         val s = pending
         // con il DVC l'ascolto reale è volume del telefono × volume digitale (serve alla loudness)
         val heard = if (s.dvc) listenVolume * Math.pow(10.0, s.dvcDb / 20.0) else listenVolume
-        dsp.setParams(s.toNative(heard))
+        dsp.setParams(s.toNative(heard, trimDb))
         bypass = !s.master || forceBypass
         appliedVersion = v
         val m = dsp.meters(false)  // [limiter, headroom, ingresso, stadi]
