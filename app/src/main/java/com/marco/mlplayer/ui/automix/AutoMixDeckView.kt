@@ -40,12 +40,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.marco.mlplayer.automix.analysis.BAND_COLUMN_MS
+import com.marco.mlplayer.automix.analysis.PartKind
 import com.marco.mlplayer.automix.api.MixDeckView
 import com.marco.mlplayer.automix.api.MixView
 import com.marco.mlplayer.automix.engine.MixCurve
@@ -76,6 +81,7 @@ internal fun AutoMixDeckView(
     outgoingStatus: WaveformPreviewStatus = WaveformPreviewStatus.READY,
     incomingStatus: WaveformPreviewStatus = WaveformPreviewStatus.READY,
 ) {
+    val text = rememberTextMeasurer()
     val head = animateFloatAsState(playheadMs.toFloat(), tween(80, easing = LinearEasing), label = "mixPlayhead")
     BoxWithConstraints(modifier) {
         val fontScale = LocalDensity.current.fontScale
@@ -115,7 +121,7 @@ internal fun AutoMixDeckView(
                             contentDescription = "Forma d'onda del passaggio: ${view.outgoing.title} in ${view.incoming.title}"
                         },
                     ) {
-                        drawMix(view)
+                        drawMix(view, text)
                     }
                     Canvas(Modifier.fillMaxSize()) { drawPlayhead(view, head.value.toDouble()) }
                     Column(Modifier.fillMaxSize()) {
@@ -259,11 +265,14 @@ private class Lane(durationMs: Long, preMs: Double, mixMs: Double, padMs: Double
     }
 }
 
+private val MixView.hasParts: Boolean get() = outgoing.parts.isNotEmpty() || incoming.parts.isNotEmpty()
+
 private class MixPlot(view: MixView, width: Float, val top: Float, val bottom: Float, val gap: Float) {
     val laneHeight = ((bottom - top - gap) / 2f).coerceAtLeast(1f)
     val lowerTop = top + laneHeight + gap
     // Equal context on both sides centers the actual overlap.
-    private val padMs = 3_000.0
+    // con le parti riconosciute si vede anche cosa c'è prima e dopo
+    private val padMs = if (view.hasParts) (view.overlapMs * 0.35).coerceIn(4_000.0, 16_000.0) else 3_000.0
     val boxLeft = (width * padMs / (view.overlapMs + 2 * padMs)).toFloat()
     val boxRight = width - boxLeft
     val outgoing = Lane(view.outgoing.durationMs, view.cueOutMs.toDouble(), view.overlapMs.toDouble(), padMs, boxLeft, boxRight, width)
@@ -273,10 +282,48 @@ private class MixPlot(view: MixView, width: Float, val top: Float, val bottom: F
     )
 }
 
-private fun DrawScope.mixPlot(view: MixView) = MixPlot(view, size.width, 12.dp.toPx(), size.height - 12.dp.toPx(), 20.dp.toPx())
+private fun DrawScope.mixPlot(view: MixView): MixPlot {
+    val margin = (if (view.hasParts) 22.dp else 12.dp).toPx()
+    return MixPlot(view, size.width, margin, size.height - margin, 20.dp.toPx())
+}
 
-private fun DrawScope.drawMix(view: MixView) {
+private fun partColor(kind: PartKind) = when (kind) {
+    PartKind.INTRO -> Color(0xFF5ABDE5)
+    PartKind.GROOVE -> Color(0xFF63C97B)
+    PartKind.BUILD -> Color(0xFFFFD45D)
+    PartKind.DROP -> Color(0xFFF2705E)
+    PartKind.BREAK -> Color(0xFF9A98A3)
+    PartKind.OUTRO -> Color(0xFFB08CF0)
+}
+
+/** Le parti del brano: una striscia colorata col nome, sopra per chi esce e sotto per chi entra. */
+private fun DrawScope.drawParts(deck: MixDeckView, lane: Lane, above: Boolean, edge: Float, text: TextMeasurer) {
+    val left = lane.segments.first().x0
+    val right = lane.segments.last().x1
+    val from = lane.segments.first().ms0
+    val until = lane.segments.last().ms1
+    val thick = 3.dp.toPx()
+    val y = if (above) edge - 5.dp.toPx() else edge + 2.dp.toPx()
+    for (part in deck.parts) {
+        if (part.endMs <= from || part.startMs >= until) continue
+        val x0 = lane.x(part.startMs.toDouble()).coerceIn(left, right) + 1.dp.toPx()
+        val x1 = lane.x(part.endMs.toDouble()).coerceIn(left, right) - 1.dp.toPx()
+        if (x1 <= x0) continue
+        drawRoundRect(partColor(part.kind), Offset(x0, y), Size(x1 - x0, thick), CornerRadius(thick / 2))
+        val label = text.measure(part.kind.label, PartStyle, maxLines = 1, softWrap = false)
+        // il nome solo se ci sta
+        if (label.size.width <= x1 - x0) drawText(
+            label, color = partColor(part.kind), topLeft = Offset(x0, if (above) y - label.size.height - 1.dp.toPx() else y + thick + 1.dp.toPx()),
+        )
+    }
+}
+
+private val PartStyle = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium)
+
+private fun DrawScope.drawMix(view: MixView, text: TextMeasurer) {
     val plot = mixPlot(view)
+    drawParts(view.outgoing, plot.outgoing, above = true, plot.top, text)
+    drawParts(view.incoming, plot.incoming, above = false, plot.bottom, text)
     val corner = CornerRadius(8.dp.toPx())
     val boxWidth = plot.boxRight - plot.boxLeft
     // The transition window is the one lit area; everything around it is quieter.

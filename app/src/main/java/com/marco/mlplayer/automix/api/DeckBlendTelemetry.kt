@@ -3,6 +3,7 @@
 package com.marco.mlplayer.automix.api
 
 import androidx.compose.runtime.Immutable
+import com.marco.mlplayer.automix.analysis.PartKind
 
 /**
  * Phase of the dual-deck transition lifecycle.
@@ -56,6 +57,10 @@ enum class MixShape {
     CUT,
 }
 
+/** Una parte del brano da disegnare sopra l'onda. */
+@Immutable
+data class MixPart(val startMs: Long, val endMs: Long, val kind: PartKind)
+
 /** One deck as the mix view draws it. */
 @Immutable
 data class MixDeckView(
@@ -68,6 +73,7 @@ data class MixDeckView(
     /** Media time of the first band column; columns are [com.marco.mlplayer.automix.analysis.BAND_COLUMN_MS] apart. */
     val bandsStartMs: Long,
     val bands: List<Int>,
+    val parts: List<MixPart> = emptyList(),
 )
 
 /** Everything needed to draw a planned mix: both waveforms, the cue points, grid and EQ moves. */

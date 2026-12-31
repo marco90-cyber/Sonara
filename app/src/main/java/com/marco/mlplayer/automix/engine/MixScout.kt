@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.marco.mlplayer.automix.engine
+
+import com.marco.mlplayer.automix.analysis.PartKind
+import com.marco.mlplayer.automix.analysis.TrackMap
+import com.marco.mlplayer.automix.api.MixShape
+import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.log10
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * Modalità DJ: cerca dove uscire da un brano e dove entrare nell'altro. Per ogni passaggio possibile immagina battuta
+ * per battuta quello che si sentirebbe (chi ha la cassa, i bassi, la melodia, la voce) e gli dà un voto, come farebbe un
+ * DJ che conosce i due brani:
+ * - la cassa non deve mancare e il livello non deve crollare a metà;
+ * - due melodie piene o due voci insieme no;
+ * - non si butta via un ritornello di chi esce, né la parte buona di chi entra;
+ * - si entra, si scambiano i bassi e si esce dove cambia una parte.
+ */
+internal object MixScout {
+    /**
+     * [out] e [into]: battute (delle rispettive mappe) dove comincia il passaggio, [bars] quanto dura, [swap] dopo quante
+     * passano i bassi. [drop]: chi esce sparisce sul colpo alla fine. [bars] = 0: nessuna sovrapposizione, solo lo stacco.
+     */
+    class Spot(val out: Int, val into: Int, val bars: Int, val swap: Int, val drop: Boolean, val score: Double)
+
+    class Limits(
+        /** Oltre quante battute non andare (per esempio se non si sa dove cantano). */
+        val longest: Int,
+        /** Ultima battuta di chi esce in cui si sente qualcosa, e prima in cui si può cominciare. */
+        val outEnd: Int, val outFrom: Int,
+        /** Prima battuta di chi entra in cui si sente qualcosa. */
+        val intoFrom: Int,
+        /** Quante battute di chi entra passano in una di chi esce (0,5 o 2 se un BPM è il doppio dell'altro). */
+        val pace: Double,
+        val allowDrop: Boolean,
+        /** Il passaggio di prima era già un cambio sul drop. */
+        val droppedBefore: Boolean,
+    )
+
+    private val LENGTHS = listOf(4, 8, 16, 24, 32, 48, 64)
+
+    /** I passaggi migliori con sovrapposizione, dal più convincente. */
+    fun blends(out: TrackMap, into: TrackMap, limits: Limits, most: Int = 24): List<Spot> {
+        val found = ArrayList<Spot>()
+        val outLoss = loss(out, limits.outEnd)
+        val intoSkip = skip(into, limits.intoFrom)
+        val outAnchor = anchor(out)
+        val intoAnchor = anchor(into)
+        for (bars in LENGTHS) {
+            if (bars > limits.longest) break
+            val span = (bars * limits.pace).roundToInt()
+            for (o in limits.outFrom..limits.outEnd - bars) {
+                // si comincia sempre a gruppi di 4 battute, contate da dove il brano cambia parte
+                if ((o - outAnchor).mod(4) != 0 && out.partStarting(o) == null) continue
+                for (i in limits.intoFrom..minOf(limits.intoFrom + MOST_SKIP, into.bars.size - span)) {
+                    if ((i - intoAnchor).mod(4) != 0 && i != limits.intoFrom) continue
+                    val fixed = edges(out, into, o, i, bars, span, outAnchor, intoAnchor) + LENGTH_VALUE * ln(bars / 4.0) / LN2 - outLoss[o + bars] - intoSkip[i]
+                    val swaps = LinkedHashSet<Int>().apply {
+                        add(bars / 2)
+                        for (p in out.parts) add(p.from - o)
+                        for (p in into.parts) add(((p.from - i) / limits.pace).roundToInt())
+                    }
+                    for (swap in swaps) {
+                        if (swap < bars / 4 || swap > bars * 7 / 8 || swap < 2) continue
+                        found += Spot(o, i, bars, swap, false, fixed + swapValue(out, into, o, i, swap, limits.pace) - heard(out, into, o, i, bars, swap, false, limits.pace))
+                    }
+                    if (limits.allowDrop && bars >= 8 && o + bars < limits.outEnd + 1 && lands(into, i + span)) {
+                        val value = if (limits.droppedBefore) -DROP_VALUE else DROP_VALUE
+                        found += Spot(o, i, bars, bars, true, fixed + value - heard(out, into, o, i, bars, bars, true, limits.pace))
+                    }
+                }
+            }
+        }
+        return found.sortedByDescending { it.score }.take(most)
+    }
+
+    /** Il punto migliore per lasciare un brano di colpo ed entrare nell'altro, senza sovrapporli. [tail]: battute che servono all'effetto. */
+    fun cut(out: TrackMap, into: TrackMap?, limits: Limits, tail: Int): Spot? {
+        val outLoss = loss(out, limits.outEnd)
+        val outAnchor = anchor(out)
+        val exit = (limits.outFrom..limits.outEnd - tail).filter { (it - outAnchor).mod(4) == 0 || out.partStarting(it) != null }.maxByOrNull { o ->
+            val part = out.partStarting(o)
+            // meglio alla fine di una parte piena, e mai con una frase a metà
+            val singing = o > 0 && o < out.bars.size && out.bars[o - 1].vocal > 0.6 && out.bars[o].vocal > 0.6
+            // l'eco di un pezzo già quasi muto non si sente
+            val faint = if (o > 0) 3 * (0.6 - out.bars[o - 1].density).coerceAtLeast(0.0) else 0.0
+            -faint + (part?.let { 3 * it.change } ?: 0.0) + (if ((o - outAnchor).mod(8) == 0) 1.0 else 0.0) - outLoss[o] - (if (singing) 3.0 else 0.0)
+        } ?: return null
+        if (into == null) return Spot(exit, 0, 0, 0, false, 0.0)
+        val intoSkip = skip(into, limits.intoFrom)
+        val entry = (limits.intoFrom..minOf(limits.intoFrom + MOST_SKIP, into.bars.size - 4)).filter { it == limits.intoFrom || into.partStarting(it) != null }.maxByOrNull { i ->
+            // dopo un'uscita di colpo serve qualcosa che regga: la cassa, o almeno un brano già pieno
+            val ahead = into.bars.subList(i, i + 4)
+            3 * ahead.map { it.density }.average() + (if (ahead.all { it.hasKick }) 1.5 else 0.0) - intoSkip[i]
+        } ?: limits.intoFrom
+        return Spot(exit, entry, 0, 0, false, 0.0)
+    }
+
+    /** Quanto costa quello che di [map] non si sente più se si esce alla battuta b. Le parti vuote costano poco. */
+    private fun loss(map: TrackMap, end: Int): DoubleArray {
+        val out = DoubleArray(map.bars.size + 2)
+        for (b in map.bars.indices.reversed()) out[b] = out[b + 1] + if (b < end) worth(map.bars[b]) else 0.0
+        return out
+    }
+
+    /** Quanto costa saltare l'inizio di [map] ed entrare alla battuta b. */
+    private fun skip(map: TrackMap, from: Int): DoubleArray {
+        val out = DoubleArray(map.bars.size + 1)
+        for (b in map.bars.indices) out[b + 1] = out[b] + if (b >= from) worth(map.bars[b]) else 0.0
+        return out
+    }
+
+    private fun worth(bar: TrackMap.Bar) = 0.04 + 0.4 * ((bar.density - 0.6) / 0.4).coerceIn(0.0, 1.0) + 0.25 * bar.vocal
+
+    /** Da dove contare i gruppi di 8 battute: il cambio di parte più netto. */
+    private fun anchor(map: TrackMap): Int = map.parts.drop(1).maxByOrNull { it.change }?.from ?: map.parts.firstOrNull()?.from ?: 0
+
+    /** Quanto è giusto cominciare e finire lì: sul cambio di una parte, e con le frasi dei due brani in fila. */
+    private fun edges(out: TrackMap, into: TrackMap, o: Int, i: Int, bars: Int, span: Int, outAnchor: Int, intoAnchor: Int): Double {
+        var value = 0.0
+        out.partStarting(o)?.let { value += 2.0 * it.change }
+        // alla fine: chi entra cambia parte (meglio se cresce) o chi esce sta per cambiarla
+        into.partStarting(i + span)?.let { value += (if (it.rise > 0) 2.5 else 1.0) * it.change }
+        out.partStarting(o + bars)?.let { value += 1.0 * it.change }
+        val slip = (o - outAnchor) - (i - intoAnchor)
+        if (slip.mod(8) != 0) value -= OFF_PHRASE else if (slip.mod(16) != 0) value -= 0.4
+        if ((o - outAnchor).mod(8) != 0) value -= 1.0
+        return value
+    }
+
+    /** I bassi passano bene dove chi entra si riempie o chi esce si svuota, e solo se chi entra ce li ha. */
+    private fun swapValue(out: TrackMap, into: TrackMap, o: Int, i: Int, swap: Int, pace: Double): Double {
+        val at = i + (swap * pace).roundToInt()
+        var value = 0.0
+        into.partStarting(at)?.let { value += (if (it.rise > 0) 2.5 else -1.0) * it.change }
+        out.partStarting(o + swap)?.let { value += (if (it.rise < 0) 2.0 else -0.5) * it.change }
+        if (swap.mod(8) != 0) value -= 0.7
+        return value
+    }
+
+    /** Alla battuta [at] chi entra esplode: prima meno, dopo pieno con la cassa. */
+    private fun lands(into: TrackMap, at: Int): Boolean {
+        val part = into.partStarting(at) ?: return false
+        return part.rise > 0.5 && (part.kind == PartKind.DROP || part.kind == PartKind.GROOVE) && part.to - part.from >= 4 &&
+            (at until minOf(at + 4, into.bars.size)).all { into.bars[it].density > 0.75 }
+    }
+
+    /** I difetti di quello che si sentirebbe, da qualche battuta prima a qualche battuta dopo. Più è alto, peggio è. */
+    private fun heard(out: TrackMap, into: TrackMap, o: Int, i: Int, bars: Int, swap: Int, drop: Boolean, pace: Double): Double {
+        val shape = if (drop) MixShape.TAKEOVER else MixShape.BASS_SWAP
+        val pivot = if (drop) 1f else swap.toFloat() / bars
+        val before = o - AROUND
+        val loud = DoubleArray(bars + 2 * AROUND)
+        val kick = DoubleArray(loud.size)
+        var cost = 0.0
+        for (k in loud.indices) {
+            val bar = k - AROUND
+            val a = out.bars.getOrNull(o + bar)
+            val b = into.bars.getOrNull(i + ((bar + 0.5) * pace).toInt()).takeIf { bar >= 0 }
+            val (gainA, gainB) = when {
+                bar < 0 -> 1f to 0f
+                bar >= bars -> 0f to 1f
+                else -> MixCurve.gains((bar + 0.5f) / bars, shape, pivot)
+            }
+            val lowA = if (bar < swap) gainA.toDouble() else 0.0
+            val lowB = if (bar >= swap) gainB.toDouble() else 0.0
+            kick[k] = maxOf((a?.kick ?: 0.0) * lowA, (b?.kick ?: 0.0) * lowB)
+            val low = maxOf((a?.low ?: 0.0) * lowA, (b?.low ?: 0.0) * lowB)
+            val midA = (a?.mid ?: 0.0) * gainA
+            val midB = (b?.mid ?: 0.0) * gainB
+            val highA = (a?.high ?: 0.0) * gainA
+            val highB = (b?.high ?: 0.0) * gainB
+            loud[k] = 0.45 * low + 0.35 * sqrt(midA * midA + midB * midB).coerceAtMost(1.1) + 0.2 * sqrt(highA * highA + highB * highB).coerceAtMost(1.1)
+            if (bar in 0 until bars) {
+                // due melodie piene si pestano, due voci ancora di più
+                cost += 0.8 * ((minOf(midA, midB) - 0.4) / 0.6).coerceIn(0.0, 1.0)
+                if (gainA > 0.35 && gainB > 0.35) cost += 3.0 * minOf(a?.vocal ?: 0.0, b?.vocal ?: 0.0)
+                // una voce nuova coperta, o quella vecchia abbassata a metà frase
+                if (gainB < 0.5) cost += 0.6 * (b?.vocal ?: 0.0)
+                if (gainA in 0.05f..0.7f) cost += 0.6 * (a?.vocal ?: 0.0)
+                // chi esce ha ancora la sua parte migliore e la si sta togliendo
+                cost += 0.4 * ((((a?.density ?: 0.0) - 0.6) / 0.4).coerceIn(0.0, 1.0)) * (1 - gainA)
+            }
+        }
+        val floor = minOf(loud.take(AROUND).average(), loud.takeLast(AROUND).average())
+        val beatAround = minOf(kick.take(AROUND).average(), kick.takeLast(AROUND).average())
+        for (k in AROUND until AROUND + bars) {
+            // buchi di livello: un paio di dB non si notano
+            val dip = 20 * log10((floor + 0.02) / (loud[k] + 0.02))
+            if (dip > 1.5) cost += 0.25 * (dip - 1.5).coerceAtMost(8.0)
+            if (beatAround > TrackMap.KICK_ON && kick[k] < 0.4) cost += 0.7
+        }
+        // chi resta deve poi reggere da solo
+        if (before >= 0 && beatAround <= TrackMap.KICK_ON && loud.takeLast(AROUND).average() < 0.35) cost += 2.0
+        return cost
+    }
+
+    /** Le parti in parole: da dove si esce, dove si entra, dove passano i bassi. */
+    fun explain(out: TrackMap, into: TrackMap, spot: Spot, pace: Double): String {
+        fun at(map: TrackMap, bar: Int, start: Boolean): String {
+            val part = map.partAt(bar) ?: return ""
+            val before = map.partAt(part.from - 1)
+            val exact = abs(part.from - bar) <= 1
+            if (start && exact && before != null && !map.bars[before.from].hasKick && map.bars[part.from].hasKick) return "quando entra la cassa"
+            if (start && exact && before != null && map.bars[before.from].hasKick && !map.bars[part.from].hasKick) return "quando se ne va la cassa"
+            val name = when (part.kind) {
+                PartKind.INTRO -> "l'intro"
+                PartKind.GROOVE -> "il groove"
+                PartKind.BUILD -> "la salita"
+                PartKind.DROP -> "il drop"
+                PartKind.BREAK -> "il break"
+                PartKind.OUTRO -> "il finale"
+            }
+            return if (start && exact && before?.kind != part.kind) "dove comincia $name" else "durante $name"
+        }
+        if (spot.bars == 0) return "si esce ${at(out, spot.out, true)}, si entra ${at(into, spot.into, true)}"
+        val swap = at(into, spot.into + (spot.swap * pace).roundToInt(), true)
+        return "${spot.bars} battute: si esce ${at(out, spot.out, true)}, si entra ${at(into, spot.into, true)}" + if (spot.drop) "" else ", bassi $swap"
+    }
+
+    private const val AROUND = 4
+    /** Quante battute dell'inizio si possono saltare al massimo. */
+    private const val MOST_SKIP = 32
+    private const val OFF_PHRASE = 3.0
+    /** Ogni raddoppio della durata: due brani che stanno bene insieme si lasciano insieme. */
+    private const val LENGTH_VALUE = 1.5
+    private const val DROP_VALUE = 2.0
+    private const val LN2 = 0.6931471805599453
+}

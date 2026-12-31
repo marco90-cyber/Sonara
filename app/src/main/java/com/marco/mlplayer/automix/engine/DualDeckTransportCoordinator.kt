@@ -13,6 +13,7 @@ import com.marco.mlplayer.automix.analysis.AcousticSignature
 import com.marco.mlplayer.automix.analysis.AcousticSignatureExtractor
 import com.marco.mlplayer.automix.analysis.AnalysisInput
 import com.marco.mlplayer.automix.analysis.BeatGrid
+import com.marco.mlplayer.automix.analysis.TrackMap
 import com.marco.mlplayer.automix.analysis.WindowAnalysis
 import com.marco.mlplayer.automix.api.AutoMixPreferences
 import com.marco.mlplayer.automix.api.AutoMixSettings
@@ -20,6 +21,7 @@ import com.marco.mlplayer.automix.api.BlendPhase
 import com.marco.mlplayer.automix.api.DeckBlendTelemetry
 import com.marco.mlplayer.automix.api.MixDeckView
 import com.marco.mlplayer.automix.api.MixMove
+import com.marco.mlplayer.automix.api.MixPart
 import com.marco.mlplayer.automix.api.MixShape
 import com.marco.mlplayer.automix.api.MixView
 import com.marco.mlplayer.automix.api.TransitionStyle
@@ -133,7 +135,10 @@ class DualDeckTransportCoordinator(
         val outgoingDurationMs: Long,
         val outgoingSignature: AcousticSignature?,
         val incomingSignature: AcousticSignature?,
-    )
+    ) {
+        val outgoingParts by lazy { outgoingSignature?.let { Maps.parts(TrackMap.of(it.outro, it.intro, it.vocals, atStart = false)) }.orEmpty() }
+        val incomingParts by lazy { incomingSignature?.let { Maps.parts(TrackMap.of(it.intro, it.outro, it.vocals, atStart = true)) }.orEmpty() }
+    }
 
     init {
         scope.launch {
@@ -675,7 +680,7 @@ class DualDeckTransportCoordinator(
         val context = planContext ?: return null
         val outro = context.outgoingSignature?.outro
         val intro = context.incomingSignature?.intro
-        fun deck(track: PlayableTrack, durationMs: Long, window: WindowAnalysis?) = MixDeckView(
+        fun deck(track: PlayableTrack, durationMs: Long, window: WindowAnalysis?, parts: List<MixPart>) = MixDeckView(
             title = track.title,
             artist = track.artist,
             artworkUrl = track.artworkUrl,
@@ -684,13 +689,15 @@ class DualDeckTransportCoordinator(
             camelotKey = window?.camelotKey?.takeIf { window.keyConfidence >= KEY_DISPLAY_CONFIDENCE },
             bandsStartMs = window?.startMs ?: 0L,
             bands = window?.bands.orEmpty(),
+            parts = parts,
         )
         return MixView(
-            outgoing = deck(context.outgoing, context.outgoingDurationMs, outro),
+            outgoing = deck(context.outgoing, context.outgoingDurationMs, outro, context.outgoingParts),
             incoming = deck(
                 context.incoming,
                 context.incomingSignature?.durationMs ?: context.incoming.durationMs ?: 0L,
                 intro,
+                context.incomingParts,
             ),
             cueOutMs = plan.cueOutMs,
             cueInMs = plan.cueInMs,

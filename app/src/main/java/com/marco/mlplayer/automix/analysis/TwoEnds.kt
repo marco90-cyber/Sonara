@@ -3,7 +3,6 @@ package com.marco.mlplayer.automix.analysis
 
 import com.marco.mlplayer.automix.analysis.TrackAnalyzer.Reading
 import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.math.roundToLong
 
 /**
@@ -21,12 +20,14 @@ internal object TwoEnds {
         var b = sameTempo(outro, a, "fine", notes)
         val beats = beatsBetween(a.grid, b.grid)
         if (beats != null) {
-            val part = beats - floor(beats)
-            if (abs(part - 0.5) <= NEAR) {
-                // uno dei due è sul levare: resta quello più sicuro
-                val moveIntro = a.side * a.weight() < b.side * b.weight()
-                if (moveIntro) a = a.otherSide() else b = b.otherSide()
-                notes += "${if (moveIntro) "inizio" else "fine"}: spostato di mezzo battito"
+            val quarters = (beats * 4).roundToLong()
+            val off = quarters.mod(4)
+            if (off != 0 && abs(beats - quarters / 4.0) <= NEAR) {
+                // almeno uno dei due è su un piatto invece che sulla cassa: lo spostamento che convince di più entrambi
+                val move = (0 until 4).maxBy { a.sides[it] * a.weight() + b.sides[(it - off).mod(4)] * b.weight() }
+                a = a.shifted(move)
+                b = b.shifted(move - off)
+                notes += "battito: ${if (move == 0) "come all'inizio" else if (move == off) "come alla fine" else "spostato a entrambi"}"
             }
             val whole = beatsBetween(a.grid, b.grid)
             val apart = whole?.let { it - it.roundToLong() }
@@ -62,7 +63,10 @@ internal object TwoEnds {
     private fun beatsBetween(a: BeatGrid?, b: BeatGrid?): Double? {
         if (a == null || b == null || a.confidence < 0.6f || b.confidence < 0.6f) return null
         if (abs(a.bpm / b.bpm - 1f) > 0.0005f) return null
-        val beat = 2.0 / (1.0 / a.beatMs + 1.0 / b.beatMs)
+        val bpm = (a.bpm.toDouble() + b.bpm) / 2
+        // quasi tutta la musica fatta al computer ha un tempo tondo: usarlo evita di sbagliare il conto su un brano lungo
+        val round = Math.round(bpm * 2) / 2.0
+        val beat = 60_000.0 / if (abs(bpm / round - 1) < 0.00025) round else bpm
         return ((b.downbeatMs - a.downbeatMs) / beat).takeIf { abs(it) <= MOST_BEATS }
     }
 
@@ -70,7 +74,7 @@ internal object TwoEnds {
     private fun Reading.barSure(): Boolean = (grid?.barConfidence ?: 0f) >= 0.5f
 
     private const val BAR = 4
-    private const val NEAR = 0.15
+    private const val NEAR = 0.11
     /** Oltre, l'errore sul tempo (circa 0,01%) può valere un quarto di battito. */
     private const val MOST_BEATS = 1_500.0
 }

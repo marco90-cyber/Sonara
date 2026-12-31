@@ -175,8 +175,8 @@ class AcousticSignatureExtractor(
 
     companion object {
         const val WINDOW_MS = 40_000L
-        /** Modalità DJ sui brani normali: bastano per 24 battute. */
-        const val DJ_WINDOW_MS = 60_000L
+        /** Modalità DJ sui brani normali: 32 battute più quelle attorno, per capire in che parte del brano si è. */
+        const val DJ_WINDOW_MS = 80_000L
         /** Modalità DJ sugli Extended Mix: 64 battute a 120-128 BPM sono circa due minuti. */
         const val DJ_LONG_WINDOW_MS = 135_000L
         private const val DJ_LONG_TRACK_MS = 285_000L

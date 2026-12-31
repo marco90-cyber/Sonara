@@ -49,16 +49,36 @@ class TwoEndsTest {
         assertEquals(b.grid, result.outro?.grid)
     }
 
-    /** Un capo letto sul levare: contando i battiti in mezzo si corregge quello meno sicuro. */
+    /** Un capo letto sul levare o su un sedicesimo: contando i battiti in mezzo si corregge quello che sbaglia. */
     @Test
-    fun halfABeatOff_isMovedBack() {
-        val (a, b) = ends(256.0)
-        val wrong = b.otherSide()
-        assertTrue(wrong.side < b.side)
-        val result = TwoEnds.reconcile(a, wrong)
-        val apart = beatsApart(result.intro?.grid, result.outro?.grid)
-        assertEquals(0.0, abs(apart - Math.round(apart)), 0.06)
-        assertEquals(a.grid!!.downbeatMs, result.intro!!.grid!!.downbeatMs, 1.0)
+    fun offTheBeat_isMovedBack() {
+        for (quarters in 1..3) {
+            val (a, b) = ends(256.0)
+            val wrong = b.shifted(quarters)
+            assertTrue("${wrong.sides.toList()}", wrong.sides.max() > 0)
+            val result = TwoEnds.reconcile(a, wrong)
+            val apart = beatsApart(result.intro?.grid, result.outro?.grid)
+            assertEquals("$quarters", 0.0, abs(apart - Math.round(apart)), 0.06)
+            assertEquals(a.grid!!.downbeatMs, result.intro!!.grid!!.downbeatMs, 1.0)
+        }
+    }
+
+    /** Piatti sui sedicesimi e cassa: il battito è la cassa, non un sedicesimo. */
+    @Test
+    fun sixteenthHats_doNotStealTheBeat() {
+        val pcm = AutoMixSignals.dance(bpm, 60.0, 0.4)
+        val random = Random(5)
+        var t = 0.4 + beat / 4000
+        while (t < 59.5) {
+            for (k in 0..1) {
+                val from = ((t + k * beat / 2000) * RATE).toInt()
+                for (i in 0 until RATE / 25) pcm[from + i] += (0.3 * Math.exp(-i / (RATE * 0.012)) * (random.nextDouble() * 2 - 1)).toFloat()
+            }
+            t += beat / 1000
+        }
+        val grid = TrackAnalyzer.analyze(pcm, RATE, 0.0, dj = true).grid!!
+        val off = (grid.downbeatMs - 400.0) / beat
+        assertEquals("fuori di $off battiti", 0.0, abs(off - Math.round(off)), 0.06)
     }
 
     /** I due capi non sono d'accordo su dove comincia la battuta: dopo devono esserlo. */

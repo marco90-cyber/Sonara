@@ -67,15 +67,15 @@ data class MixPlan(
     val endOutMs: Long get() = cueOutMs + overlapMs
 
     /**
-     * La corsa del filtro su chi esce. Se toglie i bassi comincia poco prima che passino all'altro, se no per metà
-     * passaggio non li avrebbe nessuno; se ovatta può cominciare subito. Prima del drop: la rincorsa delle ultime 4 battute.
+     * La corsa del filtro su chi esce. Se toglie i bassi comincia quando passano all'altro, se no per un pezzo non li
+     * avrebbe nessuno; se ovatta può cominciare subito. Prima del drop: la rincorsa delle ultime 4 battute.
      */
     fun sweepOut(): EqAutomation? {
         val filter = outFilter ?: return null
         val turn = cueOutMs + (overlapMs * pivot).toLong()
         val (from, length) = when {
             shape == MixShape.TAKEOVER -> minOf(turn - cueOutMs, (4 * (outGrid?.barMs ?: 2_000.0)).toLong()).let { turn - it to it }
-            filter.highPass && bassSwapAtMs != null -> maxOf(cueOutMs, turn - overlapMs / 5) to overlapMs * 3 / 10
+            filter.highPass && bassSwapAtMs != null -> turn to minOf(overlapMs * 3 / 10, endOutMs - turn)
             else -> cueOutMs to overlapMs * 6 / 10
         }
         return EqAutomation(from * 1000, 1f, 0f, length.coerceAtLeast(1L) * 1000)
@@ -152,7 +152,7 @@ object TransitionPlanner {
         // Il filtro vale anche per i passaggi non a tempo. Chi chiude da solo (finale secco) non si tocca.
         val out = when (plan.move) {
             MixMove.FILTER -> DjFilter.THIN
-            MixMove.DROP -> DjFilter.RISER
+            MixMove.DROP -> DjFilter.LIFT
             else -> DjFilter.outgoing(input.outgoingSignature, input.incomingSignature, plan)
         }
         return plan.copy(
@@ -205,6 +205,7 @@ object TransitionPlanner {
         val dissonant = keys?.let {
             AutoMixCamelotClassifier.compatibility(it.first, it.second) == HarmonicCompatibilityTier.DISSONANT
         } == true
+        if (dj) Maps.of(input)?.let { return scouted(input, it, outGrid, inGrid, ratio, keys, dissonant, outEnd, inStart) }
         val clash = !dj && dissonant
         val barMs = outGrid.barMs
         val preferred = if (dj) 64 else when (input.settings.durationMode) {
@@ -258,23 +259,61 @@ object TransitionPlanner {
         )
     }
 
+    /** Modalità DJ con le parti dei due brani: il passaggio migliore tra quelli immaginati da [MixScout], o null se è meglio uno stacco. */
+    private fun scouted(
+        input: PlanInput, maps: Maps, outGrid: BeatGrid, inGrid: BeatGrid, ratio: Float, keys: Pair<CamelotKey, CamelotKey>?, dissonant: Boolean,
+        outEnd: Long, inStart: Long,
+    ): MixPlan? {
+        val pace = outGrid.barMs * ratio / inGrid.barMs
+        val limits = maps.limits(input, outEnd, inStart, pace)
+        val shape = if (input.settings.spectralFilterSweepsEnabled) MixShape.BASS_SWAP else MixShape.EQUAL_POWER
+        val best = MixScout.blends(maps.out, maps.into, limits).mapNotNull { spot ->
+            val overlap = spot.bars * outGrid.barMs
+            val candidate = Candidate(spot.bars, maps.out.msAt(spot.out), maps.into.msAt(spot.into).coerceAtLeast(0.0), overlap, 0)
+            if (spot.drop && !tailFits(candidate, input)) return@mapNotNull null
+            // le voci al millesimo, non alla battuta
+            val vocals = VocalCheck.of(input.outgoingSignature, input.incomingSignature, candidate.cueOut, candidate.cueIn, overlap, ratio, MixShape.BASS_SWAP)
+            if (vocals.clashMs > MAX_BEATMIX_CLASH_MS) return@mapNotNull null
+            Triple(spot, candidate to vocals, spot.score - (if (vocals.cutsLine) 1.5 else 0.0) - (if (vocals.hidesEntry) 1.0 else 0.0))
+        }.maxByOrNull { it.third } ?: return null
+        // sotto questo voto i due brani insieme si danno fastidio
+        if (best.third < WORST_BLEND) return null
+        val (spot, found) = best
+        val (candidate, vocals) = found
+        val why = MixScout.explain(maps.out, maps.into, spot, pace) + if (dissonant && !spot.drop) "; tonalità lontane, chi esce perde le note" else ""
+        return blend(
+            input, candidate, spot.swap.toDouble(), spot.drop, outGrid, inGrid, ratio, keys, dissonant, shape, why,
+            vocals.known && vocals.clashMs == 0.0 && !vocals.cutsLine,
+        )
+    }
+
     /** Modalità DJ: il passaggio prende forma da quello che fa il brano in entrata mentre sale. */
     private fun djPlan(
         input: PlanInput, chosen: Candidate, verdict: Verdict, outGrid: BeatGrid, inGrid: BeatGrid, intro: WindowAnalysis,
         ratio: Float, keys: Pair<CamelotKey, CamelotKey>?, dissonant: Boolean, shape: MixShape,
     ): MixPlan {
-        val barMs = outGrid.barMs
         val rise = riseIn(intro, chosen, ratio)
         // il drop alla fine: chi esce sparisce in un colpo e lascia solo la coda dell'eco
-        val tail = if (rise != null && rise.at > 0.97 && rise.full && input.effects && tailFits(chosen, input)) barMs else 0.0
-        val overlap = chosen.overlap + tail
-        val drop = tail > 0.0
+        val drop = rise != null && rise.at > 0.97 && rise.full && input.effects && tailFits(chosen, input)
         // se il brano nuovo si riempie a metà strada i bassi passano lì, se no a metà passaggio
-        val bar = when {
-            drop -> chosen.bars.toDouble()
-            rise != null && rise.at in 0.35..0.85 -> Math.round(rise.at * chosen.bars).toDouble()
-            else -> chosen.bars / 2.0
+        val middle = rise != null && rise.at in 0.35..0.85
+        val bar = if (drop) chosen.bars.toDouble() else if (middle) Math.round(rise!!.at * chosen.bars).toDouble() else chosen.bars / 2.0
+        val why = when {
+            drop -> "${chosen.bars} battute, e il nuovo brano esplode quando l'altro sparisce"
+            dissonant -> "${chosen.bars} battute, tonalità lontane: chi esce perde le note e tiene il ritmo"
+            middle -> "${chosen.bars} battute, i bassi passano quando il nuovo brano si riempie"
+            else -> "${chosen.bars} battute, intro e finale stanno bene insieme"
         }
+        return blend(input, chosen, bar, drop, outGrid, inGrid, ratio, keys, dissonant, shape, why, verdict.vocalsKnown && verdict.clashMs == 0.0 && !verdict.cutsLine)
+    }
+
+    /** Il passaggio a tempo di [chosen], coi bassi che cambiano mano alla battuta [bar]. */
+    private fun blend(
+        input: PlanInput, chosen: Candidate, bar: Double, drop: Boolean, outGrid: BeatGrid, inGrid: BeatGrid, ratio: Float,
+        keys: Pair<CamelotKey, CamelotKey>?, dissonant: Boolean, shape: MixShape, why: String, vocalSafe: Boolean,
+    ): MixPlan {
+        val barMs = outGrid.barMs
+        val overlap = chosen.overlap + if (drop) barMs else 0.0
         val turn = chosen.cueOut + bar * barMs
         val swapEnabled = input.settings.spectralFilterSweepsEnabled
         val ramp = if (drop) DROP_RAMP_MS else outGrid.beatMs.roundToLong()
@@ -291,19 +330,14 @@ object TransitionPlanner {
             bassSwapRampMs = ramp,
             bpm = outGrid.bpm,
             keyPair = keys?.let { "${it.first} \u2192 ${it.second}" },
-            vocalSafe = verdict.vocalsKnown && verdict.clashMs == 0.0 && !verdict.cutsLine,
+            vocalSafe = vocalSafe,
             outGrid = outGrid,
             inGrid = inGrid,
             bars = chosen.bars,
             pivot = ((turn - chosen.cueOut) / overlap).toFloat(),
             fx = if (drop) FxPlan(FxPlan.Kind.TAIL, turn, outGrid.beatMs) else null,
             move = if (drop) MixMove.DROP else if (dissonant) MixMove.FILTER else MixMove.BLEND,
-            why = when {
-                drop -> "${chosen.bars} battute, e il nuovo brano esplode quando l'altro sparisce"
-                dissonant -> "${chosen.bars} battute, tonalità lontane: chi esce perde le note e tiene il ritmo"
-                rise != null && rise.at in 0.35..0.85 -> "${chosen.bars} battute, i bassi passano quando il nuovo brano si riempie"
-                else -> "${chosen.bars} battute, intro e finale stanno bene insieme"
-            },
+            why = why,
         )
     }
 
@@ -491,6 +525,7 @@ object TransitionPlanner {
     internal const val DROP_DB = 3f
     private const val EARLY_RISE_COST = 5.0
     private const val DROP_BONUS = 3.0
+    private const val WORST_BLEND = -3.0
     private const val DROP_RAMP_MS = 60L
     private const val VOCAL_CLASH_MS = 4_000L
     private const val MIN_VOCAL_FADE_MS = 3_000L

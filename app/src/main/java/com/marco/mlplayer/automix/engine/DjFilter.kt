@@ -18,6 +18,8 @@ data class DjFilter(val highPass: Boolean, val targetHz: Double, val q: Double) 
     companion object {
         /** La salita prima di uno stacco: via i bassi, piano piano, fino al colpo. */
         val RISER = DjFilter(highPass = true, targetHz = 900.0, q = 1.6)
+        /** Prima del drop: la cassa si assottiglia ma si sente ancora, se no resta un buco. */
+        val LIFT = DjFilter(highPass = true, targetHz = 280.0, q = 1.4)
         /** Con tonalità lontane: restano solo piatti e aria, niente note. */
         val THIN = DjFilter(highPass = true, targetHz = 2_600.0, q = 1.2)
 

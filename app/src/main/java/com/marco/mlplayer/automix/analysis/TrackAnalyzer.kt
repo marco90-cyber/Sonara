@@ -76,6 +76,11 @@ data class WindowAnalysis(
      */
     val bands: List<Int> = emptyList(),
     /** Andamento del volume ([Envelope]), per riconoscere questo pezzo mentre suona. */
+    /**
+     * Una voce per battuta dal primo inizio di battuta: cassa, bassi, medi e acuti in mezzi dB, impacchettati in un
+     * Int. Sono livelli assoluti: [TrackMap] li confronta con i momenti pieni di tutto il brano.
+     */
+    val barLevels: List<Int> = emptyList(),
     val envelopeStart: Long = 0L,
     val envelope: String = "",
 ) {
@@ -126,8 +131,8 @@ object TrackAnalyzer {
     private const val BAND_RANGE_DB = 48.0
     /** Quanto deve essere più forte la cassa dall'altra parte per spostare la griglia di mezzo battito. */
     private const val KICK_SIDE_RATIO = 1.3
-    /** Corpo, attacco in basso, suono intero, durata corta (vedi [kickMargin]). */
-    private val KICK_WEIGHTS = doubleArrayOf(1.8, 1.9, 1.5, 2.6)
+    /** Fondo alto, corpo, acuti, energia dei bassi (vedi [kickMargin]). */
+    private val KICK_WEIGHTS = doubleArrayOf(1.5, 1.1, 0.65, 2.05)
     /** Mixxx: quanta parte del pezzo deve avere un tempo regolare perché il suo parere conti. */
     private const val MIN_STEADY = 0.6
     private const val SAME_TEMPO = 0.006
@@ -150,29 +155,33 @@ object TrackAnalyzer {
     /** Un capo del brano letto: l'analisi, più quanto è sicura la scelta del battito e della battuta. */
     internal class Reading(private val sound: Sound, private val fit: GridFit?, val analysis: WindowAnalysis) {
         val grid: BeatGrid? get() = analysis.grid
-        /** Quanto il battito scelto somiglia a una cassa più di quello a metà strada (0 = pari). */
-        val side: Double get() = fit?.side ?: 0.0
+        /** Quanto i quattro sedicesimi, da quello scelto in poi, somigliano a una cassa rispetto allo scelto (che vale 0). */
+        val sides: DoubleArray get() = fit?.sides ?: DoubleArray(4)
         /** Peso di ognuno dei quattro battiti come inizio della battuta, da quello scelto in poi (somma 1). */
         val bars: DoubleArray get() = fit?.bars ?: DoubleArray(BeatGrid.BEATS_PER_BAR)
 
         /** Riletto col tempo dell'altro capo. */
         fun at(bpm: Double): Reading = with(fitGrid(sound.onsets, sound.framesPerSecond, sound.dj, bpm))
 
-        /** Stesso tempo, ma il battito è quello a metà strada. */
-        fun otherSide(): Reading = fit?.let { with(gridAt(sound.onsets, sound.framesPerSecond, it.period, it.confidence, flip = !it.flipped)?.sure(it.confidence)) } ?: this
+        /** Stesso tempo, ma il battito è [quarters] sedicesimi più avanti. */
+        fun shifted(quarters: Int): Reading {
+            val old = fit ?: return this
+            if (quarters.mod(4) == 0) return this
+            return with(gridAt(sound.onsets, sound.framesPerSecond, old.period, old.confidence, (old.turn + quarters).mod(4))?.sure(old.confidence))
+        }
 
         /** L'inizio della battuta è [beats] battiti più avanti. */
         fun turned(beats: Int): Reading {
             val old = fit ?: return this
             val by = beats.mod(BeatGrid.BEATS_PER_BAR)
             if (by == 0) return this
-            return with(GridFit(old.bpm, old.period, old.downbeatFrame + by * old.period, old.confidence, old.barConfidence, old.side,
-                DoubleArray(BeatGrid.BEATS_PER_BAR) { old.bars[(it + by) % BeatGrid.BEATS_PER_BAR] }, old.flipped))
+            return with(GridFit(old.bpm, old.period, old.downbeatFrame + by * old.period, old.confidence, old.barConfidence, old.sides,
+                DoubleArray(BeatGrid.BEATS_PER_BAR) { old.bars[(it + by) % BeatGrid.BEATS_PER_BAR] }, old.turn))
         }
 
         private fun with(next: GridFit?): Reading {
             val grid = next?.let { sound.grid(it) }
-            return Reading(sound, next, analysis.copy(grid = grid, phrases = sound.phrases(grid)))
+            return Reading(sound, next, analysis.copy(grid = grid, phrases = sound.phrases(grid), barLevels = sound.barLevels(grid)))
         }
     }
 
@@ -189,6 +198,8 @@ object TrackAnalyzer {
             confidence = fit.confidence.toFloat(),
             barConfidence = fit.barConfidence.toFloat(),
         )
+
+        fun barLevels(grid: BeatGrid?): List<Int> = grid?.let { barLevels(it, onsets, sampleRate, startMs) }.orEmpty()
 
         fun phrases(grid: BeatGrid?): List<PhraseMark> = grid?.let { phraseMarks(it, onsets, frameMs, centerMs(0.0)) }.orEmpty()
     }
@@ -235,6 +246,7 @@ object TrackAnalyzer {
             intro = if (level.startsCold()) IntroStyle.COLD else IntroStyle.BUILD,
             phrases = sound.phrases(grid),
             bands = bandColumns(onsets.bandEnergy, frameMs),
+            barLevels = sound.barLevels(grid),
             envelopeStart = envelope.firstBlock,
             envelope = envelope.encode(),
         )
@@ -243,18 +255,18 @@ object TrackAnalyzer {
     internal class Onsets(
         val novelty: FloatArray,
         val bassNovelty: FloatArray,
-        /** Ampiezza a 20-130 Hz, a 130-400 Hz e in tutto, e attacchi sotto i 130 Hz: insieme distinguono la cassa. */
+        /** Ampiezza a 20-130 Hz, a 75-130 Hz, a 130-400 Hz e sopra i 2 kHz: insieme distinguono la cassa. */
         val sub: FloatArray,
+        val thump: FloatArray,
         val punch: FloatArray,
-        val whole: FloatArray,
-        val lowFlux: FloatArray,
+        val high: FloatArray,
         val rmsDb: FloatArray,
         /** Per frame: low (< 200 Hz), mid, high (> 2 kHz) linear energy. */
         val bandEnergy: Array<DoubleArray>,
     ) {
         fun part(from: Int, until: Int) = Onsets(
             novelty.copyOfRange(from, until), bassNovelty.copyOfRange(from, until),
-            sub.copyOfRange(from, until), punch.copyOfRange(from, until), whole.copyOfRange(from, until), lowFlux.copyOfRange(from, until),
+            sub.copyOfRange(from, until), thump.copyOfRange(from, until), punch.copyOfRange(from, until), high.copyOfRange(from, until),
             rmsDb.copyOfRange(from, until), Array(bandEnergy.size) { bandEnergy[it].copyOfRange(from, until) },
         )
     }
@@ -304,6 +316,40 @@ object TrackAnalyzer {
         }
     }
 
+    /** Vedi [WindowAnalysis.barLevels]. La cassa è quanto sale il fondo sui quattro battiti, non quanto basso c'è. */
+    private fun barLevels(grid: BeatGrid, onsets: Onsets, sampleRate: Int, startMs: Double): List<Int> {
+        val size = onsets.rmsDb.size
+        // gli attacchi si leggono a 7/8 della finestra, come per la griglia
+        fun frame(ms: Double) = ((ms - startMs) * sampleRate / 1000 - ONSET_FFT * 7 / 8) / HOP
+        val beatFrames = grid.beatMs * sampleRate / 1000 / HOP
+        val first = TrackMap.firstBar(grid, startMs)
+        val out = ArrayList<Int>()
+        var at = frame(first)
+        fun pack(value: Double): Int = ((10 * log10(value + 1e-9) + 90) * 2).roundToInt().coerceIn(0, 255)
+        while (at + 4 * beatFrames <= size - 1) {
+            var kick = 0.0
+            var heard = 0
+            for (beat in 0 until 4) {
+                val k = (at + beat * beatFrames).roundToInt()
+                // il primo battito di un brano che parte a tempo zero non ha un «prima» da confrontare
+                if (k !in 4..size - 6) continue
+                kick += rise(onsets.sub, k) + rise(onsets.punch, k) / 2
+                heard++
+            }
+            val from = at.toInt().coerceIn(0, size - 1)
+            val until = (at + 4 * beatFrames).toInt().coerceIn(from + 1, size)
+            fun band(b: Int): Double {
+                var sum = 0.0
+                for (i in from until until) sum += onsets.bandEnergy[b][i]
+                return sum / (until - from)
+            }
+            kick /= heard.coerceAtLeast(1)
+            out += (pack(kick * kick) shl 24) or (pack(band(0)) shl 16) or (pack(band(1)) shl 8) or pack(band(2))
+            at += 4 * beatFrames
+        }
+        return out
+    }
+
     private fun bandColumns(bandEnergy: Array<DoubleArray>, frameMs: Double): List<Int> {
         // Columns by time, not by whole frames: 9 frames are 104.5 ms at 11 kHz,
         // which drifted the drawn waveform ~2 s across a window.
@@ -341,8 +387,9 @@ object TrackAnalyzer {
         val bandEnergy = Array(3) { DoubleArray(count) }
         val sub = FloatArray(count)
         val punch = FloatArray(count)
-        val whole = FloatArray(count)
-        val lowFlux = FloatArray(count)
+        val thump = FloatArray(count)
+        val high = FloatArray(count)
+        val thumpBin = kotlin.math.ceil(75.0 * ONSET_FFT / sampleRate).toInt()
         val subBin = (130.0 * ONSET_FFT / sampleRate).toInt()
         val punchBin = (400.0 * ONSET_FFT / sampleRate).toInt()
         val lowBin = (200.0 * ONSET_FFT / sampleRate).toInt()
@@ -368,34 +415,30 @@ object TrackAnalyzer {
             var bassEnergy = 0.0
             var subEnergy = 0.0
             var punchEnergy = 0.0
-            var lowRise = 0.0
-            var allEnergy = 0.0
+            var thumpEnergy = 0.0
             for (bin in 1 until ONSET_FFT / 2) {
                 val linear = hypot(re[bin], im[bin])
                 val magnitude = ln(1.0 + 1_000.0 * linear)
                 val rise = magnitude - previous[bin]
-                if (frame > 0 && rise > 0) {
-                    flux += rise
-                    if (bin <= subBin) lowRise += rise
-                }
+                if (frame > 0 && rise > 0) flux += rise
                 previous[bin] = magnitude
                 val power = linear * linear
-                allEnergy += power
                 if (bin <= bassBin) bassEnergy += power
+                if (bin in thumpBin..subBin) thumpEnergy += power
                 if (bin <= subBin) subEnergy += power else if (bin <= punchBin) punchEnergy += power
                 bandEnergy[if (bin <= lowBin) 0 else if (bin <= highBin) 1 else 2][frame] += power
             }
             novelty[frame] = flux.toFloat()
             sub[frame] = sqrt(subEnergy).toFloat()
             punch[frame] = sqrt(punchEnergy).toFloat()
-            whole[frame] = sqrt(allEnergy).toFloat()
-            lowFlux[frame] = lowRise.toFloat()
+            thump[frame] = sqrt(thumpEnergy).toFloat()
+            high[frame] = sqrt(bandEnergy[2][frame]).toFloat()
             // Kick detection wants linear energy: log flux makes a snare's
             // broadband noise rise as much in the bass bins as a kick does.
             bass[frame] = (bassEnergy - previousBassEnergy).coerceAtLeast(0.0).toFloat()
             previousBassEnergy = bassEnergy
         }
-        return Onsets(adaptiveThreshold(novelty), adaptiveThreshold(bass), sub, punch, whole, lowFlux, rmsDb, bandEnergy)
+        return Onsets(adaptiveThreshold(novelty), adaptiveThreshold(bass), sub, thump, punch, high, rmsDb, bandEnergy)
     }
 
     /** Removes the local mean so sustained loud passages do not read as onsets. */
@@ -415,9 +458,9 @@ object TrackAnalyzer {
 
     internal class GridFit(
         val bpm: Double, val period: Double, val downbeatFrame: Double, val confidence: Double, val barConfidence: Double,
-        val side: Double, val bars: DoubleArray, val flipped: Boolean,
+        val sides: DoubleArray, val bars: DoubleArray, val turn: Int,
     ) {
-        fun sure(atLeast: Double) = GridFit(bpm, period, downbeatFrame, maxOf(confidence, atLeast), barConfidence, side, bars, flipped)
+        fun sure(atLeast: Double) = GridFit(bpm, period, downbeatFrame, maxOf(confidence, atLeast), barConfidence, sides, bars, turn)
     }
 
     /**
@@ -485,11 +528,12 @@ object TrackAnalyzer {
         return gridAt(onsets, framesPerSecond, if (hintBpm != null) bestPeriod else notTwoThirds(bass, bestPeriod, framesPerSecond, dj), null)
     }
 
-    /** Griglia col periodo dato; [measured] è l'affidabilità già misurata sui pezzi, [flip] sceglie l'altro mezzo battito. */
-    private fun gridAt(onsets: Onsets, framesPerSecond: Double, period: Double, measured: Double?, flip: Boolean = false): GridFit? {
+    /** Griglia col periodo dato; [measured] è l'affidabilità già misurata sui pezzi, [turn] il sedicesimo da usare. */
+    private fun gridAt(onsets: Onsets, framesPerSecond: Double, period: Double, measured: Double?, turn: Int = 0): GridFit? {
         val novelty = onsets.novelty
         val bass = onsets.bassNovelty
-        val (phase, side) = kickPhase(onsets, period, flip)
+        val side = kickPhase(onsets, period, turn)
+        val phase = side.phase
         val beats = generateSequence(phase) { it + period }.takeWhile { it < novelty.size - 1 }.toList()
         if (beats.size < 16) return null
 
@@ -522,68 +566,92 @@ object TrackAnalyzer {
             downbeatFrame = beats[ranked[0]],
             confidence = confidence,
             barConfidence = barConfidence,
-            side = side,
+            sides = side.scores,
             bars = DoubleArray(slotScores.size) { if (total <= 0.0) 0.25 else slotScores[(it + ranked[0]) % slotScores.size] / total },
-            flipped = flip,
+            turn = turn,
         )
     }
 
     /**
-     * Sonara: nella musica da ballo il piatto in levare fa più «rumore» della cassa e il pettine si aggancia lì,
-     * mezzo battito fuori. Tra i due punti decide chi somiglia di più a una cassa ([kickMargin]); poi si affina sul
-     * colpo vero. Ridà anche di quanto ha vinto.
+     * Sonara: nella musica da ballo i piatti fanno più «rumore» della cassa e il pettine si aggancia lì, mezzo battito o
+     * un sedicesimo fuori. Tra i quattro sedicesimi decide chi somiglia di più a una cassa ([kickMargin]); poi si affina
+     * sul colpo vero. [turn] ne sceglie un altro, contando da quello più probabile.
      */
-    private fun kickPhase(onsets: Onsets, period: Double, flip: Boolean): Pair<Double, Double> {
+    private fun kickPhase(onsets: Onsets, period: Double, turn: Int): Side {
         val novelty = onsets.novelty
         val phase = bestPhase(novelty, period, 0, novelty.size).first
-        val across = (phase + period / 2) % period
-        var other = across
+        val phases = DoubleArray(4) { q -> if (q == 0) phase else refine(novelty, (phase + q * period / 4) % period, period) }
+        val hits = Array(4) { hits(onsets, phases[it], period) }
+        val loud = hits.maxOf { h -> h.maxOfOrNull { it[KICK_WEIGHTS.size] } ?: 0.0 }
+        val best = (0 until 4).maxBy { q -> (0 until 4).filter { it != q }.minOf { kickMargin(hits[q], hits[it], loud) } }
+        val chosen = (best + turn) % 4
+        return Side(phases[chosen], DoubleArray(4) { q -> if (q == 0) 0.0 else kickMargin(hits[(chosen + q) % 4], hits[chosen], loud) })
+    }
+
+    /** [scores]: quanto ognuno dei quattro sedicesimi, da quello scelto in poi, somiglia a una cassa rispetto allo scelto. */
+    private class Side(val phase: Double, val scores: DoubleArray)
+
+    private fun refine(novelty: FloatArray, around: Double, period: Double): Double {
+        var best = around
         var bestScore = -1.0
-        var shift = -period / 8
-        while (shift <= period / 8) {
-            val candidate = (across + shift + period) % period
+        var shift = -period / 12
+        while (shift <= period / 12) {
+            val candidate = (around + shift + period) % period
             val score = comb(novelty, candidate, period)
             if (score > bestScore) {
                 bestScore = score
-                other = candidate
+                best = candidate
             }
             shift += 0.5
         }
-        val margin = kickMargin(onsets, phase, other, period)
-        val keep = (margin >= 0) != flip
-        return if (keep) phase to margin else other to -margin
+        return best
     }
 
     /**
-     * Di quanto i colpi in [phase] somigliano a una cassa più di quelli in [other] (positivo = sì). La cassa ha corpo
-     * (130-400 Hz), attacca in basso e si spegne subito; il basso in levare resta, il piatto è solo in alto. I pesi
-     * vengono da musica vera e ritmi costruiti: azzecca il battito nel 93% dei pezzi, la sola banda bassa nel 73%.
+     * Di quanto i colpi di [mine] somigliano a una cassa più di quelli di [theirs] (positivo = sì). Si guarda a gruppi di
+     * 16 battiti e poi si fa la media: così un pezzo con la cassa da sola, dove non ci sono dubbi, conta quanto uno pieno
+     * di bassi in levare. I pesi vengono da musica vera e da brani costruiti di cui si sa la risposta.
      */
-    private fun kickMargin(onsets: Onsets, phase: Double, other: Double, period: Double): Double {
-        val mine = hits(onsets, phase, period) ?: return 0.0
-        val theirs = hits(onsets, other, period) ?: return 0.0
-        return KICK_WEIGHTS.indices.sumOf { KICK_WEIGHTS[it] * ln((mine[it] + 1e-6) / (theirs[it] + 1e-6)).coerceIn(-1.0, 1.0) }
+    private fun kickMargin(mine: List<DoubleArray>, theirs: List<DoubleArray>, loud: Double): Double {
+        var sum = 0.0
+        var total = 0.0
+        val level = KICK_WEIGHTS.size
+        for (i in 0 until minOf(mine.size, theirs.size)) {
+            val weight = sqrt(maxOf(mine[i][level], theirs[i][level]) / (loud + 1e-9))
+            total += weight
+            for (f in KICK_WEIGHTS.indices) sum += weight * KICK_WEIGHTS[f] * ln((mine[i][f] + 1e-6) / (theirs[i][f] + 1e-6)).coerceIn(-1.5, 1.5)
+        }
+        return if (total <= 0.0) 0.0 else sum / total
     }
 
-    /** Media dei colpi in quel punto del battito: corpo, attacco in basso, suono intero, quanto si spegne in fretta. */
-    private fun hits(onsets: Onsets, phase: Double, period: Double): DoubleArray? {
-        val sum = DoubleArray(5)
+    /** Per ogni gruppo di 16 battiti: fondo alto (75-130 Hz), corpo (130-400 Hz), acuti, energia dei bassi, e il livello. */
+    private fun hits(onsets: Onsets, phase: Double, period: Double): List<DoubleArray> {
+        val out = ArrayList<DoubleArray>()
+        var sum = DoubleArray(5)
         var count = 0
+        var seen = 0
         var frame = phase
-        while (frame < onsets.novelty.size - 30) {
-            val at = frame.toInt()
+        fun close() {
+            if (count >= 4) out += DoubleArray(5) { sum[it] / count }
+            sum = DoubleArray(5)
+            count = 0
+            seen = 0
+        }
+        while (frame < onsets.novelty.size - 6) {
+            val at = frame.roundToInt()
             if (at > 4) {
-                sum[0] += rise(onsets.punch, at)
-                sum[1] += highest(onsets.lowFlux, at - 1, at + 3)
-                sum[2] += rise(onsets.whole, at)
-                sum[3] += highest(onsets.sub, at, at + 4)
-                for (i in at + 9..at + 13) sum[4] += onsets.sub[i] / 5.0
+                sum[0] += rise(onsets.thump, at)
+                sum[1] += rise(onsets.punch, at)
+                sum[2] += rise(onsets.high, at)
+                sum[3] += highest(onsets.bassNovelty, at - 1, at + 3)
+                sum[4] += Math.pow(10.0, onsets.rmsDb[at] / 20.0)
                 count++
             }
+            if (++seen == 16) close()
             frame += period
         }
-        if (count == 0) return null
-        return doubleArrayOf(sum[0] / count, sum[1] / count, sum[2] / count, sum[3] / (sum[4] + 1e-9))
+        close()
+        return out
     }
 
     /** Di quanto sale il segnale attorno ad [at]. */
