@@ -204,7 +204,10 @@ class DualDeckTransportCoordinator(
 
     /** Outgoing position at which [startInMs] must begin playing. */
     private fun MixPlan.startOutAtMs(): Long =
-        cueOutMs - ((cueInMs - startInMs()) / tempoRatio).toLong() - (if (shape == MixShape.CUT) START_LATENCY_MS else 0L)
+        cueOutMs - ((cueInMs - startInMs()) / tempoRatio).toLong() - (if (shape == MixShape.CUT || startsAtOnce) START_LATENCY_MS else 0L)
+
+    /** Il nuovo parte subito a pieno volume, senza stare prima sotto all'altro. */
+    private val MixPlan.startsAtOnce: Boolean get() = (shape == MixShape.CUT || shape == MixShape.UNDER) && pivot < 0.02f
 
     fun onTick(tick: Tick) {
         if (session != null) return
@@ -247,7 +250,8 @@ class DualDeckTransportCoordinator(
         // Mid-glide after a beatmix the deck runs at the matched tempo, not the user's.
         val userParameters = userParametersFor(tick.primary) ?: tick.primary.playbackParameters.settled()
         val effects = settings.djMode && settings.effects && deckSink?.invoke(tick.primary) != null
-        val inputs = "${outSignature != null}|${inSignature != null}|${tick.durationMs / 1_000}|$effects|" +
+        // l'analisi può arrivare a pezzi: ogni volta che cambia si sceglie di nuovo
+        val inputs = "${System.identityHashCode(outSignature)}|${System.identityHashCode(inSignature)}|${tick.durationMs / 1_000}|$effects|" +
             "${userParameters.speed}|${userParameters.pitch}"
         val settled = analyzer.isSettled(outKey) && analyzer.isSettled(inKey)
         if (inputs != decisionInputs && (settled || remaining <= DECIDE_BY_REMAINING_MS)) {
@@ -440,7 +444,7 @@ class DualDeckTransportCoordinator(
         val outSink = deckSink?.invoke(outgoing)
         val inSink = deckSink?.invoke(incoming)
         // con l'eco il brano nuovo parte subito a pieno volume: partendo da zero si perderebbe il primo colpo
-        incoming.volume = if (plan.shape == MixShape.CUT && plan.pivot == 0f) baseVolume else 0f
+        incoming.volume = if (plan.startsAtOnce) baseVolume else 0f
         if (abs(incoming.currentPosition - startIn) > CUE_TOLERANCE_MS) incoming.seekTo(startIn)
         incoming.playbackParameters = if (plan.beatLocked) PlaybackParameters(plan.tempoRatio, 1f) else userParameters
         val swapAt = plan.bassSwapAtMs
@@ -562,6 +566,7 @@ class DualDeckTransportCoordinator(
 
     private fun handOver(active: Session) {
         active.handedOver = true
+        AppLog.i(TAG, "Cambio fatto: chi esce a ${active.outgoing.currentPosition} ms (previsto ${(active.plan.cueOutMs + active.plan.pivot * active.plan.overlapMs).toLong()}), chi entra a ${active.incoming.currentPosition} ms")
         lastMove = active.plan.move
         swapping = true
         try {

@@ -139,4 +139,39 @@ class SongMixTest {
             for ((a, b) in curve.zipWithNext()) assertTrue("$pivot $a $b", b.second >= a.second - 1e-5f && b.second - a.second < 0.03f && a.first - b.first in -1e-5f..0.05f)
         }
     }
+
+    private fun AcousticSignature.half(intro: Boolean) = if (intro) copy(outro = null) else copy(intro = null)
+
+    private fun partial(out: AcousticSignature?, into: AcousticSignature?) = TransitionPlanner.plan(
+        PlanInput(
+            PlayableTrack("a", "A"), PlayableTrack("b", "B"), pop.signature.durationMs, quietStart.signature.durationMs, out, into,
+            AutoMixSettings(autoMixEnabled = true, djMode = true), 1f, 1f, effects = true,
+        ),
+    ) as MixPlan
+
+    /** Il nuovo non è ancora analizzato (ci si è spostati subito verso la fine): niente eco, si aspetta che il vecchio finisca. */
+    @Test
+    fun unknownNewSong_waitsForTheEnd() {
+        val plan = partial(pop.signature, null)
+        assertEquals(MixMove.SONG, plan.move)
+        assertNull(plan.fx)
+        assertTrue("$plan", anchor(plan) >= pop.at(6) - 500 && plan.pivot * plan.overlapMs < 400)
+    }
+
+    /** Del vecchio manca la fine: il nuovo entra negli ultimi secondi, con la sua intro sotto, senza filtri. */
+    @Test
+    fun unknownEnding_usesTheLastSeconds() {
+        val plan = partial(pop.signature.half(intro = true), quietStart.signature.half(intro = true))
+        assertEquals(MixMove.SONG, plan.move)
+        assertNull(plan.outFilter)
+        assertTrue("$plan", anchor(plan) >= pop.signature.durationMs - 5_000 && plan.endOutMs <= pop.signature.durationMs)
+    }
+
+    @Test
+    fun nothingKnown_isAPlainFade() {
+        val plan = partial(null, null)
+        assertEquals(MixMove.FADE, plan.move)
+        assertNull(plan.fx)
+        assertNull(plan.outFilter)
+    }
 }

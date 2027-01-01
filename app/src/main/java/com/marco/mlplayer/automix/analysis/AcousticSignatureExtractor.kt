@@ -51,14 +51,20 @@ class AcousticSignatureExtractor(
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
     private val failed = ConcurrentHashMap.newKeySet<String>()
 
-    fun signature(key: String): AcousticSignature? = store.get(key)
+    /** Il capo del brano letto per primo, mentre si aspetta l'altro: se il passaggio è vicino basta quello. */
+    private val early = ConcurrentHashMap<String, AcousticSignature>()
+
+    fun signature(key: String): AcousticSignature? = store.get(key) ?: early[key]
+
+    private fun isComplete(key: String): Boolean = store.get(key)?.let { it.intro != null && it.outro != null } == true
 
     /** True once [key] is analysed or has failed; false while pending or never requested. */
     fun isSettled(key: String): Boolean = key in failed || store.get(key) != null
 
     fun request(key: String, track: PlayableTrack, input: AnalysisInput, windowMs: Long = WINDOW_MS) {
         forgiveOld(key)
-        if (key in failed || key in inFlight || store.get(key) != null) return
+        // un'analisi rimasta a metà (rete caduta) si riprova, non resta così per sempre
+        if (key in failed || key in inFlight || isComplete(key)) return
         if (System.currentTimeMillis() < (retryAt[key] ?: 0L)) return
         if (!inFlight.add(key)) return
         scope.launch {
@@ -68,6 +74,8 @@ class AcousticSignatureExtractor(
                 }
                 if (signature != null) {
                     store.put(signature)
+                    // manca un capo: si usa quello che c'è e si riprova ancora un paio di volte
+                    if (!isComplete(key)) markFailed(key, input)
                 } else {
                     AppLog.w(TAG, "Analisi di '${track.title}' non riuscita (tempo scaduto o audio vuoto)")
                     markFailed(key, input)
@@ -77,6 +85,7 @@ class AcousticSignatureExtractor(
                 AppLog.w(TAG, "Analisi di '${track.title}' non riuscita", error)
                 markFailed(key, input)
             } finally {
+                early -= key
                 inFlight -= key
             }
         }
@@ -98,6 +107,8 @@ class AcousticSignatureExtractor(
 
     /** Dopo un po' un brano dato per perso si può riprovare (la rete può essere tornata). */
     private fun forgiveOld(key: String) {
+        // se almeno un capo c'è, non si scarica di nuovo il brano ogni minuto
+        if (store.get(key) != null) return
         if (key in failed && System.currentTimeMillis() > (retryAt[key] ?: 0L) + FORGIVE_MS) {
             failed -= key
             attempts -= key
@@ -136,8 +147,11 @@ class AcousticSignatureExtractor(
         // inizio, fine e testo insieme
         val signature = coroutineScope {
             val vocals = async(Dispatchers.IO) { vocalSpans(track, durationMs) }
-            val intro = async { read("inizio", 0L) }
-            val outro = async { read("fine", (durationMs - windowMs).coerceAtLeast(0L)) }
+            fun ready(intro: WindowAnalysis?, outro: WindowAnalysis?) {
+                if (intro != null || outro != null) early.putIfAbsent(key, AcousticSignature(key = key, durationMs = durationMs, intro = intro, outro = outro, vocals = null))
+            }
+            val intro = async { read("inizio", 0L).also { ready(it?.analysis, null) } }
+            val outro = async { read("fine", (durationMs - windowMs).coerceAtLeast(0L)).also { ready(null, it?.analysis) } }
             val introResult = intro.await()
             val outroResult = outro.await()
             if (introResult == null && outroResult == null) {

@@ -166,10 +166,11 @@ object TransitionPlanner {
         val dance = input.settings.djMode && isDance(input)
         val song = if (mix == null && !dance) SongMix.plan(input, outEnd, inStart) else null
         if (song != null) return song
-        val plan = (if (input.settings.djMode && input.effects) DjMoves.instead(mix, input, outEnd, inStart) else null)
+        val plan = (if (dance && input.effects) DjMoves.instead(mix, input, outEnd, inStart) else null)
             ?: mix ?: fade(input, outro, intro, outEnd, inStart)
         if (plan.move == MixMove.ROLL) return plan.copy(outFilter = DjFilter.RISER)
-        if (!input.settings.djMode || plan.overlapMs < MIN_FILTER_MS || plan.move in listOf(MixMove.ECHO, MixMove.BRAKE)) return plan
+        // le canzoni restano pulite: niente filtri, tranne la rincorsa prima del drop
+        if (!input.settings.djMode || !dance && plan.move != MixMove.DROP || plan.overlapMs < MIN_FILTER_MS || plan.move in listOf(MixMove.ECHO, MixMove.BRAKE)) return plan
         // Il filtro vale anche per i passaggi non a tempo. Chi chiude da solo (finale secco) non si tocca.
         val out = when (plan.move) {
             MixMove.FILTER -> DjFilter.THIN
@@ -541,11 +542,16 @@ object TransitionPlanner {
     /** Musica da ballo: cassa dritta su tutti i battiti e un tempo da ballo, in tutti e due i brani. Senza analisi della cassa si dà per buono. */
     internal fun isDance(input: PlanInput): Boolean = listOf(
         input.outgoing to input.outgoingSignature, input.incoming to input.incomingSignature,
-    ).all { (track, signature) ->
+    ).filter { (_, signature) -> signature?.intro != null || signature?.outro != null }.let { known ->
+        // di un brano non ancora analizzato non si sa niente: decide l'altro
+        known.isNotEmpty() && known.all { (track, signature) -> isDance(track, signature) }
+    }
+
+    private fun isDance(track: PlayableTrack, signature: AcousticSignature?): Boolean {
         val club = CLUB_TITLE.containsMatchIn(track.title) || (signature?.durationMs ?: 0) > CLUB_MS
         val ends = listOfNotNull(signature?.intro, signature?.outro)
         val grids = ends.mapNotNull { it.grid }.filter { it.confidence >= MIN_BEAT_CONFIDENCE }
-        ends.all { it.bands.isEmpty() } || grids.any { it.bpm in (if (club) CLUB_BPM else DANCE_BPM) } && ends.maxOf { it.fourFloor } >= DANCE_BEATS
+        return ends.all { it.bands.isEmpty() } || grids.any { it.bpm in (if (club) CLUB_BPM else DANCE_BPM) } && ends.maxOf { it.fourFloor } >= DANCE_BEATS
     }
 
     private val DANCE_BPM = 123f..165f
