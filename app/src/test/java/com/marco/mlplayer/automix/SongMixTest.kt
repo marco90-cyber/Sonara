@@ -174,4 +174,14 @@ class SongMixTest {
         assertNull(plan.fx)
         assertNull(plan.outFilter)
     }
+
+    /** Anche con la dance, se ci si sposta agli ultimi secondi: niente dissolvenza qualunque, il nuovo parte quando l'altro finisce. */
+    @Test
+    fun danceWithFewSecondsLeft_startsAtTheEnd() {
+        val dance = Song(138.0, 8 to "P", 16 to "KHBPL", 24 to "PL", 32 to "KHBPL", 8 to "PL", 24 to "KHBPL", 2 to "P")
+        val from = dance.signature.durationMs - 5_000
+        val plan = plan(dance, dance, fromMs = from)
+        assertEquals("$plan", MixMove.SONG, plan.move)
+        assertTrue("$plan", plan.cueOutMs >= from && plan.cueInMs < 500)
+    }
 }

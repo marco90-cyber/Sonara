@@ -348,13 +348,6 @@ class DualDeckTransportCoordinator(
         val real = fx.copy(atMs = fx.atMs + shift)
         armedFx = real
         taps.fx.schedule(real)
-        // la rincorsa: i bassi se ne vanno mentre il rullo accelera
-        if (fx.isRoll && plan.outFilter != null) {
-            taps.eq.schedule(
-                bass = null, treble = null,
-                sweep = EqAutomation((real.atMs * 1000).toLong(), 1f, 0f, (real.lengthMs * 1000).toLong()), filter = plan.outFilter,
-            )
-        }
         AppLog.i(TAG, "${plan.move.label}: ${fx.kind} a ${real.atMs.toLong()} ms (suono spostato di ${"%.0f".format(shift)} ms)")
     }
 
@@ -403,7 +396,7 @@ class DualDeckTransportCoordinator(
      * vecchio, che avrebbe le parti sfasate, se ne sceglie uno nuovo con quello che resta del brano.
      */
     private fun replanFrom(plan: MixPlan, tick: Tick): Boolean {
-        // rullo e freno cominciano prima del passaggio: se non sono partiti in tempo, il punto è perso
+        // il freno comincia prima del passaggio: se non è partito in tempo, il punto è perso
         val missedFx = plan.fx?.let { armedFx == null && it.atMs <= plan.cueOutMs && tick.positionMs > it.atMs - FX_LAST_CALL_MS } == true
         if (replans >= MOST_REPLANS || !missedFx && tick.positionMs <= plan.startOutAtMs() + LATE_START_TOLERANCE_MS) return false
         val input = planContext?.input ?: return false
@@ -450,8 +443,7 @@ class DualDeckTransportCoordinator(
         val swapAt = plan.bassSwapAtMs
         val rampUs = plan.bassSwapRampMs * 1000
         val swapInUs = swapAt?.let { plan.incomingTimeFor(it) * 1000 }
-        // nel rullo il filtro è già partito con l'effetto
-        if (plan.shape != MixShape.CUT && (swapAt != null || plan.outFilter != null)) {
+        if (swapAt != null || plan.outFilter != null) {
             outSink?.eq?.schedule(
                 bass = swapAt?.let { EqAutomation(it * 1000, 1f, 0f, rampUs) },
                 treble = null,

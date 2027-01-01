@@ -79,34 +79,6 @@ class DeckFxTest {
     }
 
     @Test
-    fun roll_getsFasterAndStopsOnTheBeat() {
-        val out = play(FxPlan(FxPlan.Kind.ROLL, 2_000.0, beatMs))
-        fun hits(fromBeat: Int, beats: Int): Int {
-            var count = 0
-            val block = beat / 16
-            var before = 1.0
-            for (k in 0 until beats * 16) {
-                var peak = 0.0
-                for (i in 0 until block) peak = maxOf(peak, abs(out[((fromBeat * beat) + k * block + i) * 2]).toDouble())
-                if (peak > before * 1.25 && peak > 0.3) count++
-                before = peak
-            }
-            return count
-        }
-        assertTrue("lento ${hits(4, 4)}", hits(4, 4) in 3..5)
-        assertTrue("veloce ${hits(10, 2)}", hits(10, 2) in 7..9)
-        assertEquals(0.0, level(out, 12.05, 3.0), 1e-4)
-    }
-
-    /** Con i brani lenti la rincorsa dura una battuta sola e poi tace. */
-    @Test
-    fun shortRoll_lastsOneBar() {
-        val out = play(FxPlan(FxPlan.Kind.SHORT_ROLL, 2_000.0, beatMs))
-        assertTrue(level(out, 4.0, 1.0) > 0.01 && level(out, 7.0, 1.0) > 0.01)
-        assertEquals(0.0, level(out, 8.05, 3.0), 1e-4)
-    }
-
-    @Test
     fun brake_slowsDownAndStops() {
         val tone = FloatArray(rate * 8 * 2) { i -> (0.5 * sin(2 * PI * 1_000 * (i / 2) / rate)).toFloat() }
         val out = play(FxPlan(FxPlan.Kind.BRAKE, 2_000.0, beatMs), input = tone)

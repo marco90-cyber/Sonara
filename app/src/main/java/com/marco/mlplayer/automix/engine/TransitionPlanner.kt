@@ -115,7 +115,7 @@ data class PlanInput(
     val settings: AutoMixSettings,
     val userSpeed: Float,
     val userPitch: Float,
-    /** Eco, rullo e freno si possono usare: accesi, e l'audio passa dagli effetti di Sonara. */
+    /** Eco e freno si possono usare: accesi, e l'audio passa dagli effetti di Sonara. */
     val effects: Boolean = false,
     /** Il passaggio di prima, per non ripetere sempre lo stesso effetto. */
     val lastMove: MixMove? = null,
@@ -162,15 +162,17 @@ object TransitionPlanner {
             ?: input.outgoingDurationMs
         val inStart = intro?.audibleStartMs?.coerceIn(0L, MAX_INTRO_TRIM_MS) ?: 0L
         val mix = beatmix(input, outro, intro, outEnd, inStart)
-        // eco, rullo e freno sono per la musica da ballo: una canzone finisce, e l'altra comincia
+        // eco e freno sono per la musica da ballo: una canzone finisce, e l'altra comincia
         val dance = input.settings.djMode && isDance(input)
         val song = if (mix == null && !dance) SongMix.plan(input, outEnd, inStart) else null
         if (song != null) return song
         val plan = (if (dance && input.effects) DjMoves.instead(mix, input, outEnd, inStart) else null)
-            ?: mix ?: fade(input, outro, intro, outEnd, inStart)
-        if (plan.move == MixMove.ROLL) return plan.copy(outFilter = DjFilter.RISER)
+            ?: mix
+            // spostandosi negli ultimi secondi non c'è più posto per altro: il nuovo parte quando il vecchio finisce
+            ?: (if (input.fromMs > 0) SongMix.plan(input, outEnd, inStart) else null)
+            ?: fade(input, outro, intro, outEnd, inStart)
         // le canzoni restano pulite: niente filtri, tranne la rincorsa prima del drop
-        if (!input.settings.djMode || !dance && plan.move != MixMove.DROP || plan.overlapMs < MIN_FILTER_MS || plan.move in listOf(MixMove.ECHO, MixMove.BRAKE)) return plan
+        if (!input.settings.djMode || !dance && plan.move != MixMove.DROP || plan.overlapMs < MIN_FILTER_MS || plan.shape == MixShape.CUT) return plan
         // Il filtro vale anche per i passaggi non a tempo. Chi chiude da solo (finale secco) non si tocca.
         val out = when (plan.move) {
             MixMove.FILTER -> DjFilter.THIN

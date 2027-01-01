@@ -79,9 +79,9 @@ object MixCurve {
     fun heard(p: Float, shape: MixShape, pivot: Float): Pair<Float, Float> {
         val (outgoing, incoming) = gains(p, shape, pivot)
         if (shape != MixShape.TAKEOVER && shape != MixShape.CUT || p < pivot) return outgoing to incoming
-        // l'eco svanisce, il rullo si ferma sullo stacco
+        // l'eco svanisce
         val left = 1f - (p - pivot) / (1f - pivot).coerceAtLeast(0.01f)
-        val tail = if (shape == MixShape.CUT && pivot > 0f) 0f else left.coerceIn(0f, 1f).pow(1.4f)
+        val tail = left.coerceIn(0f, 1f).pow(1.4f)
         return outgoing * tail to incoming
     }
 

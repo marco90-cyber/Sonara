@@ -129,6 +129,7 @@ internal object SongMix {
 
     private fun build(input: PlanInput, found: Try, outGrid: BeatGrid?, inGrid: BeatGrid?, begin: Double, b: Ear, end: Double): MixPlan {
         val reason = when {
+            input.fromMs > 0 -> "mancano pochi secondi"
             input.incomingSignature?.intro == null -> "analisi del nuovo non ancora pronta"
             input.outgoingSignature?.outro == null -> "fine del vecchio non analizzata"
             inGrid == null -> "ritmo del nuovo non riconosciuto"

@@ -31,7 +31,7 @@ enum class MixMove(val label: String) {
     BLEND("Miscela a tempo"),
     DROP("Cambio sul drop"),
     FILTER("Uscita col filtro"),
-    ROLL("Rullo e stacco"),
+    CUT("Stacco a tempo"),
     ECHO("Uscita con l'eco"),
     BRAKE("Freno"),
     SONG("Passaggio morbido"),

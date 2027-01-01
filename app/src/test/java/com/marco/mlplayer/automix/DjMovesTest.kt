@@ -62,9 +62,9 @@ class DjMovesTest {
         assertTrue("oltre la fine: $plan", plan.endOutMs <= outMs + 5)
         plan.fx?.let { fx ->
             assertTrue("effetto oltre la fine: $plan", fx.endMs <= outMs + 5)
-            // il brano nuovo si apre quando comincia l'eco, o quando finiscono rullo e freno
+            // il brano nuovo si apre quando comincia l'eco, o quando finisce il freno
             val opens = plan.cueOutMs + plan.pivot * plan.overlapMs
-            val expected = if (plan.move == MixMove.ROLL || plan.move == MixMove.BRAKE) fx.endMs else fx.atMs
+            val expected = if (plan.move == MixMove.BRAKE) fx.endMs else fx.atMs
             assertEquals("$plan", expected, opens.toDouble(), 3.0)
             // e l'effetto comincia su un inizio di battuta
             val grid = BeatGrid(plan.bpm!!, 165_300.0, 1f, 1f)
@@ -126,7 +126,7 @@ class DjMovesTest {
         assertTrue(plan.why!!, plan.why!!.contains("128") && plan.why!!.contains("90"))
         // se il nuovo parte forte non è mai due volte lo stesso effetto
         val strong = intro(90f, start = IntroStyle.COLD)
-        for ((last, wanted) in listOf(null to MixMove.ECHO, MixMove.ECHO to MixMove.ROLL, MixMove.ROLL to MixMove.BRAKE, MixMove.BRAKE to MixMove.ECHO)) {
+        for ((last, wanted) in listOf(null to MixMove.ECHO, MixMove.ECHO to MixMove.BRAKE, MixMove.BRAKE to MixMove.ECHO)) {
             val next = plan(outro(128f), strong, last = last)
             check(next)
             assertEquals(wanted, next.move)
@@ -136,27 +136,16 @@ class DjMovesTest {
     }
 
     @Test
-    fun singingFromTheStart_getsARollAndACut() {
+    fun singingFromTheStart_getsACutInTime() {
         val sings = listOf(VocalSpan(500, 60_000))
         val plan = plan(outro(124f), intro(126f, start = IntroStyle.COLD), outVocals = listOf(VocalSpan(170_000, 290_000)), inVocals = sings)
         check(plan)
-        assertEquals(MixMove.ROLL, plan.move)
+        assertEquals(MixMove.CUT, plan.move)
         assertTrue(plan.beatLocked)
-        assertTrue(plan.outFilter!!.highPass)
+        // il vecchio resta pulito fino allo stacco
+        assertNull(plan.outFilter)
         // il nuovo parte sul suo primo battito forte
         assertEquals(400.0, plan.incomingTimeFor((plan.cueOutMs + plan.pivot * plan.overlapMs).toLong()).toDouble(), 5.0)
-    }
-
-    /** Un brano lento fa una battuta di rincorsa, uno veloce due. */
-    @Test
-    fun slowSongs_getAShorterRoll() {
-        for ((bpm, bars) in listOf(92f to 1, 128f to 2)) {
-            val plan = plan(outro(bpm), intro(bpm * 1.3f, start = IntroStyle.COLD), last = MixMove.ECHO)
-            check(plan)
-            assertEquals(MixMove.ROLL, plan.move)
-            assertEquals(bars, plan.bars)
-            assertEquals(bars * bar(bpm), plan.fx!!.lengthMs, 1.0)
-        }
     }
 
     /** L'eco non taglia una frase cantata se poco prima c'è un punto libero. */

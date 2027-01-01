@@ -109,7 +109,7 @@ class Settings(context: Context) {
     var autoMixBassSwap by bool("automix_bass_swap", true)
     /** Modalità DJ di AutoMix: passaggi di 64/32/16 battute, BPM fino al 20%, tonalità ignorata. */
     var autoMixDj by bool("automix_dj", false)
-    /** Modalità DJ: eco, rullo e freno quando i due brani non si possono sovrapporre a lungo. */
+    /** Modalità DJ: eco, freno e stacco a tempo quando i due brani non si possono sovrapporre a lungo. */
     var autoMixFx by bool("automix_fx", true)
 
     // Testi

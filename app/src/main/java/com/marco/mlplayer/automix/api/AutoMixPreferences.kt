@@ -18,7 +18,7 @@ data class AutoMixSettings(
     val spectralFilterSweepsEnabled: Boolean = true,
     /** Solo Sonara: modalità DJ. */
     val djMode: Boolean = false,
-    /** Eco, rullo e freno nei passaggi della modalità DJ. */
+    /** Eco, freno e stacco a tempo nei passaggi della modalità DJ. */
     val effects: Boolean = true,
 )
 

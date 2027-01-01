@@ -19,16 +19,11 @@ data class FxPlan(val kind: Kind, val atMs: Double, val beatMs: Double) {
         ECHO(8),
         /** Come l'eco ma corto: chiude il brano mentre l'altro esplode. */
         TAIL(4),
-        /** L'ultimo battito si ripete, poi metà, poi un quarto: la rincorsa prima di uno stacco. */
-        ROLL(8),
-        /** La stessa rincorsa in una battuta sola: con i brani lenti due durano troppo. */
-        SHORT_ROLL(4),
         /** Il disco che rallenta fino a fermarsi. */
         BRAKE(4),
     }
 
     val lengthMs: Double get() = kind.beats * beatMs
-    val isRoll: Boolean get() = kind == Kind.ROLL || kind == Kind.SHORT_ROLL
     val endMs: Double get() = atMs + lengthMs
 }
 
@@ -115,35 +110,18 @@ class DeckFx {
         val start = (written % frames).toInt()
         val beat = (n / frames).toInt()
         val inBeat = (n % frames).toInt()
-        // metà della rincorsa a battiti interi, poi un quarto a metà e un quarto a quarti
-        val part = when {
-            !plan.isRoll || beat < plan.kind.beats / 2 -> 1
-            beat < plan.kind.beats * 3 / 4 -> 2
-            else -> 4
-        }
-        val length = frames / part
-        val at = (inBeat % length)
-        val gain: Double
-        if (n >= total) {
-            gain = 0.0
-        } else if (plan.isRoll) {
-            gain = 1.0
-        } else {
-            val done = beat.toDouble() / plan.kind.beats
-            gain = (1.0 - done).pow(1.4) * FIRST_REPEAT
-        }
+        val done = beat.toDouble() / plan.kind.beats
+        val gain = if (n >= total) 0.0 else (1.0 - done).pow(1.4) * FIRST_REPEAT
         // attacco e coda di 4 ms: niente schiocchi dove il pezzo ricomincia
         val shape = when {
-            at < edge -> at.toDouble() / edge
-            at > length - edge -> (length - at).toDouble() / edge
+            inBeat < edge -> inBeat.toDouble() / edge
+            inBeat > frames - edge -> (frames - inBeat).toDouble() / edge
             else -> 1.0
         }
         val dry = if (n < edge) 1.0 - n.toDouble() / edge else 0.0
-        val closing = if (plan.isRoll) 1.0 else {
-            val cutoff = 18_000.0 * (400.0 / 18_000.0).pow(min(1.0, beat.toDouble() / plan.kind.beats))
-            1.0 - exp(-2.0 * PI * cutoff / rate)
-        }
-        val from = ((start + at) % frames) * channels
+        val cutoff = 18_000.0 * (400.0 / 18_000.0).pow(min(1.0, done))
+        val closing = 1.0 - exp(-2.0 * PI * cutoff / rate)
+        val from = ((start + inBeat) % frames) * channels
         for (c in 0 until channels) {
             val index = frame * channels + c
             low[c] += closing * (ring[from + c] * shape - low[c])
