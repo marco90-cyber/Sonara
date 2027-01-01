@@ -36,6 +36,8 @@ internal object MixScout {
         val intoFrom: Int, val mostSkip: Int,
         /** Quante battute di chi entra passano in una di chi esce (0,5 o 2 se un BPM è il doppio dell'altro). */
         val pace: Double,
+        /** Canzoni, non musica da ballo: due melodie (e forse due voci) insieme danno più fastidio. */
+        val songs: Boolean,
         val allowDrop: Boolean,
         /** Il passaggio di prima era già un cambio sul drop. */
         val droppedBefore: Boolean,
@@ -74,14 +76,14 @@ internal object MixScout {
                     val singing = o + bars == close && (o + bars - 2 until o + bars).any { (out.bars.getOrNull(it)?.vocal ?: 0.0) > 0.5 }
                     for (swap in swaps) {
                         if (swap < bars / 4 || swap > bars * 7 / 8 || swap < 2) continue
-                        found += Spot(o, i, bars, swap, false, fixed + swapValue(out, into, o, i, swap, limits.pace) - (if (singing) TOGETHER else 0.0) - heard(out, into, o, i, bars, swap, false, limits.pace))
+                        found += Spot(o, i, bars, swap, false, fixed + swapValue(out, into, o, i, swap, limits.pace) - (if (singing) TOGETHER else 0.0) - heard(out, into, o, i, bars, swap, false, limits))
                     }
-                    if (limits.allowDrop && (bars >= 8 || bars >= SHORTEST_DROP && o + bars == close) && o + bars < limits.outEnd + 1 && lands(into, i + span)) {
+                    if (limits.allowDrop && (bars >= 8 || bars >= (if (limits.songs) 4 else SHORTEST_DROP) && o + bars == close) && o + bars < limits.outEnd + 1 && lands(into, i + span)) {
                         // meglio di tutto se parte dove il vecchio finisce; con poche battute sotto vale solo lì, e non due volte di fila
                         val value = if (limits.droppedBefore || bars < 16 && o + bars != close || !firstFull(into, i + span)) 0.0 else DROP_VALUE
                         // aspettare il drop mentre il vecchio sta già svanendo fa un buco
                         val fading = TAIL_BAR * 2 * (o + bars - close).coerceAtLeast(0)
-                        found += Spot(o, i, bars, bars, true, fixed + value - fading - heard(out, into, o, i, bars, bars, true, limits.pace))
+                        found += Spot(o, i, bars, bars, true, fixed + value - fading - heard(out, into, o, i, bars, bars, true, limits))
                     }
                 }
             }
@@ -208,7 +210,9 @@ internal object MixScout {
     }
 
     /** I difetti di quello che si sentirebbe, da qualche battuta prima a qualche battuta dopo. Più è alto, peggio è. */
-    private fun heard(out: TrackMap, into: TrackMap, o: Int, i: Int, bars: Int, swap: Int, drop: Boolean, pace: Double): Double {
+    private fun heard(out: TrackMap, into: TrackMap, o: Int, i: Int, bars: Int, swap: Int, drop: Boolean, limits: Limits): Double {
+        val pace = limits.pace
+        val tunes = if (limits.songs) 2.0 else 0.8
         val shape = if (drop) MixShape.TAKEOVER else MixShape.BASS_SWAP
         // il cambio sul drop dura una battuta in più: la coda dell'eco
         val length = if (drop) bars + 1 else bars
@@ -237,7 +241,7 @@ internal object MixScout {
             loud[k] = 0.45 * low + 0.35 * sqrt(midA * midA + midB * midB).coerceAtMost(1.1) + 0.2 * sqrt(highA * highA + highB * highB).coerceAtMost(1.1)
             if (bar in 0 until bars) {
                 // due melodie piene si pestano, due voci ancora di più
-                cost += 0.8 * ((minOf(midA, midB) - 0.4) / 0.6).coerceIn(0.0, 1.0)
+                cost += tunes * ((minOf(midA, midB) - 0.4) / 0.6).coerceIn(0.0, 1.0)
                 if (gainA > 0.35 && gainB > 0.35) cost += 3.0 * minOf(a?.vocal ?: 0.0, b?.vocal ?: 0.0)
                 // una voce nuova coperta, o quella vecchia abbassata a metà frase
                 if (gainB < 0.5) cost += 0.6 * (b?.vocal ?: 0.0)

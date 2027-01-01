@@ -406,7 +406,7 @@ class DualDeckTransportCoordinator(
         replans++
         val from = tick.positionMs + REPLAN_LEAD_MS
         val next = TransitionPlanner.plan(input.copy(fromMs = from)) as? MixPlan ?: return false
-        if (!next.beatLocked && next.fx == null || next.startOutAtMs() < tick.positionMs + LATE_LEAD_MS) return false
+        if (!next.beatLocked && next.fx == null && next.move != MixMove.SONG || next.startOutAtMs() < tick.positionMs + LATE_LEAD_MS) return false
         cancelFx()
         decision = next
         logDecision(input.outgoing, input.incoming, next)
@@ -537,7 +537,7 @@ class DualDeckTransportCoordinator(
             val outGain = if (fx != null && armedFx == null && progress >= active.plan.pivot) 0f else outCurve
             // allo stacco il brano nuovo deve esserci comunque
             val inGain = curveIn * (if (shape == MixShape.CUT) 1f else lock?.audible() ?: 1f)
-            val steady = shape == MixShape.CUT || shape == MixShape.TAKEOVER
+            val steady = shape == MixShape.CUT || shape == MixShape.TAKEOVER || shape == MixShape.UNDER
             val trim = if (steady) 1f else level.correction(progress, if (outgoingDone) 0f else outGain, inGain)
             // Due brani moderni a 0 dBFS sommati superano il fondo scala e il mixer di Android taglia i picchi
             // (bassi e batteria distorti): a metà passaggio si lascia spazio, come il margine di un mixer DJ.

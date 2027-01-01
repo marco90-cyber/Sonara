@@ -136,6 +136,9 @@ object TransitionPlanner {
     private const val MAX_TEMPO_STRETCH = 0.06f
     // Sonara, modalità DJ
     internal const val DJ_MAX_TEMPO_STRETCH = 0.20f
+    /** Una voce accelerata di più si sente. */
+    private const val SONG_MAX_TEMPO_STRETCH = 0.08f
+    private const val DANCE_BEATS = 0.45f
     private const val DJ_INSTRUMENTAL_SLACK_BARS = 4
     private const val MAX_INTRO_TRIM_MS = 10_000L
     private const val MAX_OUTRO_TRIM_MS = 20_000L
@@ -159,6 +162,10 @@ object TransitionPlanner {
             ?: input.outgoingDurationMs
         val inStart = intro?.audibleStartMs?.coerceIn(0L, MAX_INTRO_TRIM_MS) ?: 0L
         val mix = beatmix(input, outro, intro, outEnd, inStart)
+        // eco, rullo e freno sono per la musica da ballo: una canzone finisce, e l'altra comincia
+        val dance = input.settings.djMode && isDance(input)
+        val song = if (mix == null && !dance) SongMix.plan(input, outEnd, inStart) else null
+        if (song != null) return song
         val plan = (if (input.settings.djMode && input.effects) DjMoves.instead(mix, input, outEnd, inStart) else null)
             ?: mix ?: fade(input, outro, intro, outEnd, inStart)
         if (plan.move == MixMove.ROLL) return plan.copy(outFilter = DjFilter.RISER)
@@ -214,7 +221,8 @@ object TransitionPlanner {
         val outGrid = outro.grid?.takeIf { it.confidence >= MIN_BEAT_CONFIDENCE } ?: return null
         val inGrid = intro.grid?.takeIf { it.confidence >= MIN_BEAT_CONFIDENCE } ?: return null
         val dj = input.settings.djMode
-        val ratio = tempoRatio(outGrid, inGrid, if (dj) DJ_MAX_TEMPO_STRETCH else MAX_TEMPO_STRETCH) ?: return null
+        val dance = isDance(input)
+        val ratio = tempoRatio(outGrid, inGrid, if (!dj) MAX_TEMPO_STRETCH else if (dance) DJ_MAX_TEMPO_STRETCH else SONG_MAX_TEMPO_STRETCH) ?: return null
         val keys = keyPair(outro, intro)
         val dissonant = keys?.let {
             AutoMixCamelotClassifier.compatibility(it.first, it.second) == HarmonicCompatibilityTier.DISSONANT
@@ -226,7 +234,9 @@ object TransitionPlanner {
             TransitionDurationMode.MANUAL -> listOf(4, 8, 16).minBy { abs(it * barMs - input.settings.targetDurationSeconds * 1000.0) }
         }
         // con le parti dei due brani si sceglie da quelle; senza Modalità DJ restano le durate brevi di sempre
-        Maps.of(input)?.let { return scouted(input, it, if (clash) 4 else preferred, outGrid, inGrid, ratio, keys, dissonant, outEnd, inStart) }
+        // due canzoni a tempo stanno insieme il tempo di un'intro, non mezzo minuto
+        val together = if (dj && !dance) (SONG_BLEND_MS / barMs).toInt().coerceIn(4, 16) else preferred
+        Maps.of(input)?.let { return scouted(input, it, if (clash) 4 else together, outGrid, inGrid, ratio, keys, dissonant, outEnd, inStart) }
         val swapEnabled = input.settings.spectralFilterSweepsEnabled
         val shape = if (swapEnabled) MixShape.BASS_SWAP else MixShape.EQUAL_POWER
         fun bestOf(lengths: List<Int>) = lengths.flatMap { bars ->
@@ -292,7 +302,7 @@ object TransitionPlanner {
             Triple(spot, candidate to vocals, spot.score - (if (vocals.cutsLine) 1.5 else 0.0) - (if (vocals.hidesEntry) 1.0 else 0.0))
         }.maxByOrNull { it.third } ?: return null
         // sotto questo voto i due brani insieme si danno fastidio
-        if (best.third < WORST_BLEND) return null
+        if (best.third < if (limits.songs) WORST_SONG_BLEND else WORST_BLEND) return null
         val (spot, found) = best
         val (candidate, vocals) = found
         val why = MixScout.explain(maps.out, maps.into, spot, pace) + if (dissonant && !spot.drop && input.settings.djMode) "; tonalità lontane, chi esce perde le note" else ""
@@ -528,7 +538,23 @@ object TransitionPlanner {
             .minBy { abs(it - 1f) }
             .takeIf { abs(it - 1f) <= maxStretch }
 
-    private fun keyPair(outro: WindowAnalysis?, intro: WindowAnalysis?): Pair<CamelotKey, CamelotKey>? {
+    /** Musica da ballo: cassa dritta su tutti i battiti e un tempo da ballo, in tutti e due i brani. Senza analisi della cassa si dà per buono. */
+    internal fun isDance(input: PlanInput): Boolean = listOf(
+        input.outgoing to input.outgoingSignature, input.incoming to input.incomingSignature,
+    ).all { (track, signature) ->
+        val club = CLUB_TITLE.containsMatchIn(track.title) || (signature?.durationMs ?: 0) > CLUB_MS
+        val ends = listOfNotNull(signature?.intro, signature?.outro)
+        val grids = ends.mapNotNull { it.grid }.filter { it.confidence >= MIN_BEAT_CONFIDENCE }
+        ends.all { it.bands.isEmpty() } || grids.any { it.bpm in (if (club) CLUB_BPM else DANCE_BPM) } && ends.maxOf { it.fourFloor } >= DANCE_BEATS
+    }
+
+    private val DANCE_BPM = 123f..165f
+    /** La house lenta si riconosce dalla versione lunga: a 120 BPM con la cassa dritta c'è anche molto pop. */
+    private val CLUB_BPM = 112f..165f
+    private val CLUB_TITLE = Regex("extended|club|original mix|dub mix", RegexOption.IGNORE_CASE)
+    private const val CLUB_MS = 330_000L
+
+    internal fun keyPair(outro: WindowAnalysis?, intro: WindowAnalysis?): Pair<CamelotKey, CamelotKey>? {
         val out = outro?.camelotKey?.takeIf { outro.keyConfidence >= MIN_KEY_CONFIDENCE } ?: return null
         val incoming = intro?.camelotKey?.takeIf { intro.keyConfidence >= MIN_KEY_CONFIDENCE } ?: return null
         return CamelotKey(out) to CamelotKey(incoming)
@@ -542,6 +568,8 @@ object TransitionPlanner {
     private const val EARLY_RISE_COST = 5.0
     private const val DROP_BONUS = 3.0
     private const val WORST_BLEND = -3.0
+    private const val WORST_SONG_BLEND = 2.0
+    private const val SONG_BLEND_MS = 17_000.0
     private const val DROP_RAMP_MS = 60L
     private const val VOCAL_CLASH_MS = 4_000L
     private const val MIN_VOCAL_FADE_MS = 3_000L

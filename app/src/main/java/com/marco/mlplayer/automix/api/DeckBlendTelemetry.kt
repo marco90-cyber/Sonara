@@ -34,6 +34,7 @@ enum class MixMove(val label: String) {
     ROLL("Rullo e stacco"),
     ECHO("Uscita con l'eco"),
     BRAKE("Freno"),
+    SONG("Passaggio morbido"),
     ENDING("Dopo il finale"),
     FADE("Dissolvenza"),
 }
@@ -53,6 +54,8 @@ enum class MixShape {
     HOLD_OUTGOING,
     /** Il brano in entrata sale sotto, poi prende tutto in un colpo; quello che esce lo chiude il suo effetto. */
     TAKEOVER,
+    /** Canzoni non a tempo: il nuovo sta sotto finché il vecchio non ha finito, poi è pieno e l'altro sfuma. */
+    UNDER,
     /** Quello in entrata tace fino allo stacco, poi parte a pieno volume. */
     CUT,
 }

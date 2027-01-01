@@ -141,7 +141,7 @@ internal fun AutoMixDeckView(
                     SpectrumLabel("Alti", AirColor)
                     Spacer(Modifier.weight(1f))
                     Text(
-                        view.bars?.let { "$it battute · " }.orEmpty() + "${(view.overlapMs / 1_000.0).roundToInt()} s",
+                        view.bars?.let { (if (it == 1) "1 battuta" else "$it battute") + " · " }.orEmpty() + "${(view.overlapMs / 1_000.0).roundToInt()} s",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Normal),
                         color = StudioContent.copy(alpha = 0.7f),
                     )

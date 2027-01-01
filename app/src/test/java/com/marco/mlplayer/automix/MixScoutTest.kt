@@ -116,12 +116,12 @@ class MixScoutTest {
     /** Tempi lontani: si stacca alla fine di una parte e si entra dove c'è la cassa. */
     @Test
     fun farTempos_cutAtTheEndOfAPart() {
-        val slow = song(listOf(16 to "P", 16 to "KHB", 24 to "KHBPL", 16 to "KH"), bpm = 92.0)
-        val plan = plan(song(club), slow)
+        val fast = song(listOf(16 to "P", 16 to "KHB", 24 to "KHBPL", 16 to "KH"), bpm = 158.0)
+        val plan = plan(song(club), fast)
         assertEquals(MixMove.ECHO, plan.move)
         val exit = barOf(plan.fx!!.atMs)
         assertTrue("esce a $exit", listOf(96.0, 104.0).any { abs(exit - it) < 0.1 })
-        val entry = (plan.cueInMs - 300) / (240_000.0 / 92.0)
+        val entry = (plan.cueInMs - 300) / (240_000.0 / 158.0)
         assertEquals("entra a $entry", 16.0, entry, 0.1)
     }
 

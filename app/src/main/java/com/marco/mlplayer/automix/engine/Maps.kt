@@ -27,6 +27,7 @@ internal class Maps(val out: TrackMap, val into: TrackMap) {
             intoFrom = ceil((inStart - into.startMs) / into.barMs - 0.25).toInt().coerceIn(0, into.bars.lastIndex),
             mostSkip = if (dj) DJ_SKIP_BARS else PLAIN_SKIP_BARS,
             pace = pace,
+            songs = dj && !TransitionPlanner.isDance(input),
             allowDrop = input.effects,
             droppedBefore = input.lastMove == MixMove.DROP,
         )

@@ -124,7 +124,8 @@ internal object AutoMixSignals {
 
     /**
      * Un brano da ballo con una scaletta nota. Ogni parte: quante battute e cosa suona (K cassa, H piatti, B basso in
-     * levare, P accordi, L melodia, N rumore che sale). Il primo battito è a [firstS].
+     * levare, P accordi, L melodia, N rumore che sale). Per le canzoni: k cassa su 1 e 3 e rullante su 2 e 4, R ritmo
+     * reggaeton, G chitarra sottovoce, F la parte sfuma fino a sparire. Il primo battito è a [firstS].
      */
     fun arrangement(bpm: Double, parts: List<Pair<Int, String>>, firstS: Double = 0.3, seed: Int = 11): FloatArray {
         val beat = 60.0 / bpm
@@ -140,12 +141,22 @@ internal object AutoMixSignals {
         for ((bars, what) in parts) {
             for (b in 0 until bars) for (q in 0 until 4) {
                 val at = firstS + ((bar + b) * 4 + q) * beat
+                fun boom(at: Double) = add(at, 0.25) { 0.7 * exp(-it / 0.08) * sin(2 * PI * (50 * it + 1.2 * (1 - exp(-it / 0.02)))) + 0.15 * exp(-it / 0.004) * random.nextDouble(-1.0, 1.0) }
+                fun clap(at: Double) = add(at, 0.15) { 0.35 * exp(-it / 0.05) * random.nextDouble(-1.0, 1.0) }
+                if ('k' in what) if (q % 2 == 0) boom(at) else clap(at)
+                if ('R' in what) { boom(at); clap(at + beat * if (q % 2 == 0) 0.75 else 0.5) }
+                if ('G' in what) for (h in 0..1) add(at + h * beat / 2, beat / 2) { 0.035 * exp(-it / 0.3) * tone(if ((q + h) % 2 == 0) 196.0 else 293.7, it, 4) }
                 if ('K' in what) add(at, 0.25) { 0.7 * exp(-it / 0.08) * sin(2 * PI * (50 * it + 1.2 * (1 - exp(-it / 0.02)))) + 0.15 * exp(-it / 0.004) * random.nextDouble(-1.0, 1.0) }
                 if ('H' in what) add(at + beat / 2, 0.1) { 0.2 * exp(-it / 0.04) * random.nextDouble(-1.0, 1.0) }
                 if ('B' in what) add(at + beat / 2, beat * 0.4) { 0.25 * exp(-it / 0.25) * tone(49.0, it, 5) }
                 if ('P' in what && q == 0) for (hz in listOf(196.0, 233.1, 293.7)) add(at, beat * 3.8) { 0.06 * minOf(1.0, it / 0.02) * tone(hz, it, 4) }
                 if ('L' in what) for (h in 0..1) add(at + h * beat / 2, beat * 0.4) { 0.12 * exp(-it / 0.2) * tone(587.0 * (if ((q + h) % 3 == 0) 1.0 else 1.19), it, 3) }
                 if ('N' in what) add(at, beat) { (0.01 + 0.14 * (b * 4 + q) / (bars * 4)) * random.nextDouble(-1.0, 1.0) }
+            }
+            if ('F' in what) {
+                val from = ((firstS + bar * 4 * beat) * RATE).toInt()
+                val length = (bars * 4 * beat * RATE).toInt()
+                for (i in from until out.size) out[i] *= Math.pow(10.0, -2.0 * (i - from) / length).toFloat()
             }
             bar += bars
         }

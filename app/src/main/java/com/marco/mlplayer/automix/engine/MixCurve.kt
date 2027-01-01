@@ -25,6 +25,7 @@ object MixCurve {
     /** Quante battute prima del drop il brano nuovo comincia a venire su, e dove si ferma intanto quello vecchio. */
     private const val CLIMB_BARS = 4f
     private const val STEP_BACK = 0.62f
+    private const val MAKE_ROOM = 0.75f
 
     /** Gains (outgoing, incoming) at progress [p] in 0..1. [pivot]: dove il comando passa al brano in entrata. */
     fun gains(p: Float, shape: MixShape, pivot: Float = 0.5f): Pair<Float, Float> {
@@ -38,6 +39,7 @@ object MixCurve {
                 cos((t - pivot) / (1f - pivot).coerceAtLeast(0.01f) * PI / 2).toFloat() to 1f
             }
             MixShape.TAKEOVER -> return takeover(t, pivot)
+            MixShape.UNDER -> return under(t, pivot)
             MixShape.CUT -> 1f to if (t < pivot) 0f else 1f
         }
         val cap = when (shape) {
@@ -64,6 +66,15 @@ object MixCurve {
         return trim + (STEP_BACK - trim) * climb to under * trim + (1f - under * trim) * climb
     }
 
+    /** Il nuovo entra piano, sale nella seconda metà ed è pieno sul [pivot]; il vecchio gli fa un po' di posto e poi sfuma. */
+    private fun under(t: Float, pivot: Float): Pair<Float, Float> {
+        if (t >= pivot) return MAKE_ROOM * cos((t - pivot) / (1f - pivot).coerceAtLeast(0.01f) * PI / 2).toFloat() to 1f
+        val x = ((t / pivot - 0.45f) / 0.55f).coerceIn(0f, 1f)
+        val climb = x * x * (3 - 2 * x)
+        val base = 0.45f * sin((t / pivot / 0.4f).coerceAtMost(1f) * PI / 2).toFloat()
+        return 1f - (1f - MAKE_ROOM) * climb to base + (1f - base) * climb
+    }
+
     /** Come [gains], ma per disegnarlo: il volume di chi esce comprende il suo effetto. */
     fun heard(p: Float, shape: MixShape, pivot: Float): Pair<Float, Float> {
         val (outgoing, incoming) = gains(p, shape, pivot)
@@ -77,7 +88,7 @@ object MixCurve {
     /** Progress at which the incoming deck becomes the one the UI shows. */
     fun handOverPoint(shape: MixShape, pivot: Float = 0.5f): Float = when (shape) {
         MixShape.EQUAL_POWER -> 0.5f
-        MixShape.BASS_SWAP, MixShape.TAKEOVER, MixShape.CUT -> pivot
+        MixShape.BASS_SWAP, MixShape.TAKEOVER, MixShape.UNDER, MixShape.CUT -> pivot
         MixShape.HOLD_OUTGOING -> 0.85f
     }
 }

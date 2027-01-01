@@ -25,6 +25,11 @@ internal object TwoEnds {
             if (keepIntro) b = b.at(a.grid!!.bpm.toDouble()) else a = a.at(b.grid!!.bpm.toDouble())
             notes += "${if (keepIntro) "fine" else "inizio"}: tempo contato come all'altro capo"
         }
+        if (a.countedDouble && b.countedDouble) {
+            a = a.at(a.grid!!.bpm / 2.0)
+            b = b.at(b.grid!!.bpm / 2.0)
+            notes += "cassa un battito sì e uno no: tempo dimezzato"
+        }
         val beats = beatsBetween(a.grid, b.grid)
         if (beats != null) {
             val quarters = (beats * 4).roundToLong()
