@@ -329,7 +329,7 @@ class DualDeckTransportCoordinator(
         armedFx = real
         taps.fx.schedule(real)
         // la rincorsa: i bassi se ne vanno mentre il rullo accelera
-        if (fx.kind == FxPlan.Kind.ROLL && plan.outFilter != null) {
+        if (fx.isRoll && plan.outFilter != null) {
             taps.eq.schedule(
                 bass = null, treble = null,
                 sweep = EqAutomation((real.atMs * 1000).toLong(), 1f, 0f, (real.lengthMs * 1000).toLong()), filter = plan.outFilter,

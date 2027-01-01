@@ -61,12 +61,13 @@ internal object DjMoves {
         return input.incomingSignature?.hasVocalsBetween(inStart, until) == true || intro.intro == IntroStyle.COLD
     }
 
-    /** Due battute di rincorsa, poi il nuovo brano parte sul primo battito. */
+    /** Due battute di rincorsa (una se il brano è lento), poi il nuovo brano parte sul primo battito. */
     private fun roll(
         input: PlanInput, outro: WindowAnalysis, intro: WindowAnalysis, outGrid: BeatGrid, inGrid: BeatGrid,
         outEnd: Long, inStart: Long, reason: String,
     ): MixPlan? {
-        val length = FxPlan.Kind.ROLL.beats * outGrid.beatMs
+        val kind = if (outGrid.bpm < SLOW_BPM) FxPlan.Kind.SHORT_ROLL else FxPlan.Kind.ROLL
+        val length = kind.beats * outGrid.beatMs
         val spot = spot(input, outEnd, inStart, 0)
         val cut = spot?.out ?: exit(input, outro, outGrid, minOf(outEnd.toDouble(), input.outgoingDurationMs - MIN_AFTER_MS), length + outGrid.barMs) ?: return null
         val first = inGrid.downbeatAtOrAfter(inStart.toDouble())
@@ -84,11 +85,11 @@ internal object DjMoves {
             bpm = outGrid.bpm,
             outGrid = outGrid,
             inGrid = inGrid,
-            bars = 2,
+            bars = kind.beats / 4,
             move = MixMove.ROLL,
             pivot = (lead / (lead + after)).toFloat(),
-            fx = FxPlan(FxPlan.Kind.ROLL, cut - length, outGrid.beatMs),
-            why = "$reason: rincorsa di 2 battute e stacco${spot.why()}",
+            fx = FxPlan(kind, cut - length, outGrid.beatMs),
+            why = "$reason: rincorsa di ${if (kind == FxPlan.Kind.ROLL) "2 battute" else "una battuta"} e stacco${spot.why()}",
         )
     }
 
@@ -143,7 +144,7 @@ internal object DjMoves {
         val limits = Maps(out, into ?: out).limits(input, outEnd, inStart, 1.0)
         val spot = MixScout.cut(out, into, limits, tail) ?: return null
         val text = if (into != null) MixScout.explain(out, into, spot, 1.0) else ""
-        return Points(out.msAt(spot.out), into?.msAt(spot.into)?.coerceAtLeast(0.0), if (into != null) spot.into else null, text)
+        return Points(out.hitAt(spot.out), into?.hitAt(spot.into)?.coerceAtLeast(0.0), if (into != null) spot.into else null, text)
     }
 
     /**
@@ -180,6 +181,7 @@ internal object DjMoves {
     }
 
     private const val SHORT_BARS = 8
+    private const val SLOW_BPM = 110f
     private const val SEARCH_BARS = 16
     private const val MAX_SKIP_BARS = 16
     private const val MIN_AFTER_MS = 400.0

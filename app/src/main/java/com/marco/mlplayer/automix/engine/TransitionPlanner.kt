@@ -61,6 +61,8 @@ data class MixPlan(
     val why: String? = null,
     /** A che punto (0..1) il comando passa al brano in entrata. */
     val pivot: Float = 0.5f,
+    /** Vedi [driftAt]: vuota quando i due brani stanno sulla griglia, cioè quasi sempre. */
+    val drift: List<Double> = emptyList(),
     /** Effetto sul brano in uscita: può cominciare prima di [cueOutMs]. */
     val fx: FxPlan? = null,
 ) : MixDecision {
@@ -89,7 +91,17 @@ data class MixPlan(
     }
 
     /** Incoming position that lines up with outgoing position [outgoingMs]. */
-    fun incomingTimeFor(outgoingMs: Long): Long = cueInMs + ((outgoingMs - cueOutMs) * tempoRatio).roundToLong()
+    fun incomingTimeFor(outgoingMs: Long): Long = cueInMs + ((outgoingMs - cueOutMs) * tempoRatio + driftAt(outgoingMs)).roundToLong()
+
+    /** Dove i colpi veri dei due brani non stanno sulla loro griglia, quanto spostare chi entra: una voce per battuta. */
+    private fun driftAt(outgoingMs: Long): Double {
+        val grid = outGrid
+        if (drift.isEmpty() || grid == null) return 0.0
+        val at = ((outgoingMs - cueOutMs) / grid.barMs - 0.5).coerceIn(0.0, drift.lastIndex.toDouble())
+        val before = at.toInt()
+        val after = minOf(before + 1, drift.lastIndex)
+        return drift[before] + (drift[after] - drift[before]) * (at - before)
+    }
 }
 
 data class PlanInput(
@@ -205,13 +217,14 @@ object TransitionPlanner {
         val dissonant = keys?.let {
             AutoMixCamelotClassifier.compatibility(it.first, it.second) == HarmonicCompatibilityTier.DISSONANT
         } == true
-        if (dj) Maps.of(input)?.let { return scouted(input, it, outGrid, inGrid, ratio, keys, dissonant, outEnd, inStart) }
         val clash = !dj && dissonant
         val barMs = outGrid.barMs
         val preferred = if (dj) 64 else when (input.settings.durationMode) {
             TransitionDurationMode.AUTO -> if (8 * barMs <= AUTO_BEATMIX_MAX_MS) 8 else 4
             TransitionDurationMode.MANUAL -> listOf(4, 8, 16).minBy { abs(it * barMs - input.settings.targetDurationSeconds * 1000.0) }
         }
+        // con le parti dei due brani si sceglie da quelle; senza Modalità DJ restano le durate brevi di sempre
+        Maps.of(input)?.let { return scouted(input, it, if (clash) 4 else preferred, outGrid, inGrid, ratio, keys, dissonant, outEnd, inStart) }
         val swapEnabled = input.settings.spectralFilterSweepsEnabled
         val shape = if (swapEnabled) MixShape.BASS_SWAP else MixShape.EQUAL_POWER
         fun bestOf(lengths: List<Int>) = lengths.flatMap { bars ->
@@ -259,13 +272,13 @@ object TransitionPlanner {
         )
     }
 
-    /** Modalità DJ con le parti dei due brani: il passaggio migliore tra quelli immaginati da [MixScout], o null se è meglio uno stacco. */
+    /** Con le parti dei due brani: il passaggio migliore tra quelli immaginati da [MixScout], o null se è meglio uno stacco. */
     private fun scouted(
-        input: PlanInput, maps: Maps, outGrid: BeatGrid, inGrid: BeatGrid, ratio: Float, keys: Pair<CamelotKey, CamelotKey>?, dissonant: Boolean,
+        input: PlanInput, maps: Maps, longest: Int, outGrid: BeatGrid, inGrid: BeatGrid, ratio: Float, keys: Pair<CamelotKey, CamelotKey>?, dissonant: Boolean,
         outEnd: Long, inStart: Long,
     ): MixPlan? {
         val pace = outGrid.barMs * ratio / inGrid.barMs
-        val limits = maps.limits(input, outEnd, inStart, pace)
+        val limits = maps.limits(input, outEnd, inStart, pace, longest)
         val shape = if (input.settings.spectralFilterSweepsEnabled) MixShape.BASS_SWAP else MixShape.EQUAL_POWER
         val best = MixScout.blends(maps.out, maps.into, limits).mapNotNull { spot ->
             val overlap = spot.bars * outGrid.barMs
@@ -280,11 +293,12 @@ object TransitionPlanner {
         if (best.third < WORST_BLEND) return null
         val (spot, found) = best
         val (candidate, vocals) = found
-        val why = MixScout.explain(maps.out, maps.into, spot, pace) + if (dissonant && !spot.drop) "; tonalità lontane, chi esce perde le note" else ""
+        val why = MixScout.explain(maps.out, maps.into, spot, pace) + if (dissonant && !spot.drop && input.settings.djMode) "; tonalità lontane, chi esce perde le note" else ""
+        val drift = List(spot.bars + 1) { maps.into.shiftAt(spot.into + ((it + 0.5) * pace).toInt()) - maps.out.shiftAt(spot.out + it) * ratio }
         return blend(
             input, candidate, spot.swap.toDouble(), spot.drop, outGrid, inGrid, ratio, keys, dissonant, shape, why,
             vocals.known && vocals.clashMs == 0.0 && !vocals.cutsLine,
-        )
+        ).copy(drift = if (drift.all { it == 0.0 }) emptyList() else drift)
     }
 
     /** Modalità DJ: il passaggio prende forma da quello che fa il brano in entrata mentre sale. */
@@ -336,7 +350,7 @@ object TransitionPlanner {
             bars = chosen.bars,
             pivot = ((turn - chosen.cueOut) / overlap).toFloat(),
             fx = if (drop) FxPlan(FxPlan.Kind.TAIL, turn, outGrid.beatMs) else null,
-            move = if (drop) MixMove.DROP else if (dissonant) MixMove.FILTER else MixMove.BLEND,
+            move = if (drop) MixMove.DROP else if (dissonant && input.settings.djMode) MixMove.FILTER else MixMove.BLEND,
             why = why,
         )
     }

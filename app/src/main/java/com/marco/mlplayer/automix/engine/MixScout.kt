@@ -31,8 +31,8 @@ internal object MixScout {
         val longest: Int,
         /** Ultima battuta di chi esce in cui si sente qualcosa, e prima in cui si può cominciare. */
         val outEnd: Int, val outFrom: Int,
-        /** Prima battuta di chi entra in cui si sente qualcosa. */
-        val intoFrom: Int,
+        /** Prima battuta di chi entra in cui si sente qualcosa, e quante se ne possono saltare. */
+        val intoFrom: Int, val mostSkip: Int,
         /** Quante battute di chi entra passano in una di chi esce (0,5 o 2 se un BPM è il doppio dell'altro). */
         val pace: Double,
         val allowDrop: Boolean,
@@ -55,7 +55,7 @@ internal object MixScout {
             for (o in limits.outFrom..limits.outEnd - bars) {
                 // si comincia sempre a gruppi di 4 battute, contate da dove il brano cambia parte
                 if ((o - outAnchor).mod(4) != 0 && out.partStarting(o) == null) continue
-                for (i in limits.intoFrom..minOf(limits.intoFrom + MOST_SKIP, into.bars.size - span)) {
+                for (i in limits.intoFrom..minOf(limits.intoFrom + limits.mostSkip, into.bars.size - span)) {
                     if ((i - intoAnchor).mod(4) != 0 && i != limits.intoFrom) continue
                     val fixed = edges(out, into, o, i, bars, span, outAnchor, intoAnchor) + LENGTH_VALUE * ln(bars / 4.0) / LN2 - outLoss[o + bars] - intoSkip[i]
                     val swaps = LinkedHashSet<Int>().apply {
@@ -91,7 +91,7 @@ internal object MixScout {
         } ?: return null
         if (into == null) return Spot(exit, 0, 0, 0, false, 0.0)
         val intoSkip = skip(into, limits.intoFrom)
-        val entry = (limits.intoFrom..minOf(limits.intoFrom + MOST_SKIP, into.bars.size - 4)).filter { it == limits.intoFrom || into.partStarting(it) != null }.maxByOrNull { i ->
+        val entry = (limits.intoFrom..minOf(limits.intoFrom + limits.mostSkip, into.bars.size - 4)).filter { it == limits.intoFrom || into.partStarting(it) != null }.maxByOrNull { i ->
             // dopo un'uscita di colpo serve qualcosa che regga: la cassa, o almeno un brano già pieno
             val ahead = into.bars.subList(i, i + 4)
             3 * ahead.map { it.density }.average() + (if (ahead.all { it.hasKick }) 1.5 else 0.0) - intoSkip[i]
@@ -222,8 +222,6 @@ internal object MixScout {
     }
 
     private const val AROUND = 4
-    /** Quante battute dell'inizio si possono saltare al massimo. */
-    private const val MOST_SKIP = 32
     private const val OFF_PHRASE = 3.0
     /** Ogni raddoppio della durata: due brani che stanno bene insieme si lasciano insieme. */
     private const val LENGTH_VALUE = 1.5

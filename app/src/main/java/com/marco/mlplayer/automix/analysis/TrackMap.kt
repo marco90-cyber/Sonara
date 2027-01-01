@@ -26,6 +26,7 @@ class TrackMap private constructor(
     val parts: List<Part>,
     /** Si sa quando canta (testo sincronizzato). */
     val vocalsKnown: Boolean,
+    private val shifts: List<Int>,
 ) {
     /** Livelli da 0 (silenzio, -24 dB) a 1 (come nei momenti pieni). [vocal]: quanta parte della battuta è cantata. */
     class Bar(val kick: Double, val low: Double, val mid: Double, val high: Double, val vocal: Double) {
@@ -38,6 +39,12 @@ class TrackMap private constructor(
     class Part(val from: Int, val to: Int, val kind: PartKind, val change: Double, val rise: Double)
 
     fun msAt(bar: Int): Double = startMs + bar * barMs
+
+    /** Di quanto i colpi veri di quella battuta sono dopo la griglia, in millisecondi. */
+    fun shiftAt(bar: Int): Double = (shifts.getOrNull(Math.floorDiv(bar, 4)) ?: 0).toDouble()
+
+    /** Dove suona davvero il primo colpo di quella battuta. */
+    fun hitAt(bar: Int): Double = msAt(bar) + shiftAt(bar)
     fun partAt(bar: Int): Part? = parts.firstOrNull { bar >= it.from && bar < it.to }
     fun partStarting(bar: Int): Part? = parts.firstOrNull { it.from == bar }
 
@@ -68,7 +75,7 @@ class TrackMap private constructor(
                 val sung = vocals?.sumOf { (minOf(it.endMs.toDouble(), until) - maxOf(it.startMs.toDouble(), from)).coerceAtLeast(0.0) } ?: 0.0
                 Bar(level(0), level(1), level(2), level(3), (sung / grid.barMs).coerceAtMost(1.0))
             }
-            return TrackMap(start, grid.barMs, bars, name(bars, split(bars), atStart), vocals != null)
+            return TrackMap(start, grid.barMs, bars, name(bars, split(bars), atStart), vocals != null, window.barShifts)
         }
 
         /** Da che battuta partono i livelli di una finestra che comincia a [startMs]: vale anche se il brano è un soffio in anticipo. */

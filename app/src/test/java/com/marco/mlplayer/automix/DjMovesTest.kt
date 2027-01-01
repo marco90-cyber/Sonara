@@ -147,6 +147,18 @@ class DjMovesTest {
         assertEquals(400.0, plan.incomingTimeFor((plan.cueOutMs + plan.pivot * plan.overlapMs).toLong()).toDouble(), 5.0)
     }
 
+    /** Un brano lento fa una battuta di rincorsa, uno veloce due. */
+    @Test
+    fun slowSongs_getAShorterRoll() {
+        for ((bpm, bars) in listOf(92f to 1, 128f to 2)) {
+            val plan = plan(outro(bpm), intro(bpm * 1.3f, start = IntroStyle.COLD), last = MixMove.ECHO)
+            check(plan)
+            assertEquals(MixMove.ROLL, plan.move)
+            assertEquals(bars, plan.bars)
+            assertEquals(bars * bar(bpm), plan.fx!!.lengthMs, 1.0)
+        }
+    }
+
     /** L'eco non taglia una frase cantata se poco prima c'è un punto libero. */
     @Test
     fun echo_waitsForTheSinger() {

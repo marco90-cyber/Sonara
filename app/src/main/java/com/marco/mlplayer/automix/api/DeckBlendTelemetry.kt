@@ -28,7 +28,7 @@ enum class TransitionStyle {
 
 /** Il passaggio scelto guardando i due brani: come entra uno e come esce l'altro. */
 enum class MixMove(val label: String) {
-    BLEND("Miscela lunga"),
+    BLEND("Miscela a tempo"),
     DROP("Cambio sul drop"),
     FILTER("Uscita col filtro"),
     ROLL("Rullo e stacco"),

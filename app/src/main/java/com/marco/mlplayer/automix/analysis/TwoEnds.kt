@@ -18,6 +18,13 @@ internal object TwoEnds {
         val notes = ArrayList<String>()
         var a = sameTempo(intro, outro, "inizio", notes)
         var b = sameTempo(outro, a, "fine", notes)
+        // 88 all'inizio e 177 alla fine sono lo stesso tempo contato in due modi: si tiene quello più comodo
+        val times = (a.grid?.bpm ?: 0f) / (b.grid?.bpm ?: 1f)
+        if (abs(times - 2f) < 0.01f || abs(times - 0.5f) < 0.005f) {
+            val keepIntro = comfort(a.grid!!.bpm) <= comfort(b.grid!!.bpm)
+            if (keepIntro) b = b.at(a.grid!!.bpm.toDouble()) else a = a.at(b.grid!!.bpm.toDouble())
+            notes += "${if (keepIntro) "fine" else "inizio"}: tempo contato come all'altro capo"
+        }
         val beats = beatsBetween(a.grid, b.grid)
         if (beats != null) {
             val quarters = (beats * 4).roundToLong()
@@ -28,6 +35,14 @@ internal object TwoEnds {
                 a = a.shifted(move)
                 b = b.shifted(move - off)
                 notes += "battito: ${if (move == 0) "come all'inizio" else if (move == off) "come alla fine" else "spostato a entrambi"}"
+            }
+            // resta uno scarto piccolo: su una griglia sola non può esserci, uno dei due si è agganciato a un suono vicino alla cassa
+            val rest = beatsBetween(a.grid, b.grid)?.let { it - it.roundToLong() } ?: 0.0
+            val late = rest * a.grid!!.beatMs
+            if (abs(late) > SMALL_MS && abs(rest) <= NEAR && isRound(a.grid!!, b.grid!!)) {
+                val moveIntro = a.gain(late) * a.weight() > b.gain(-late) * b.weight()
+                if (moveIntro) a = a.nudged(late) else b = b.nudged(-late)
+                notes += "${if (moveIntro) "inizio" else "fine"}: spostato di ${(if (moveIntro) late else -late).roundToLong()} ms"
             }
             val whole = beatsBetween(a.grid, b.grid)
             val apart = whole?.let { it - it.roundToLong() }
@@ -63,18 +78,25 @@ internal object TwoEnds {
     private fun beatsBetween(a: BeatGrid?, b: BeatGrid?): Double? {
         if (a == null || b == null || a.confidence < 0.6f || b.confidence < 0.6f) return null
         if (abs(a.bpm / b.bpm - 1f) > 0.0005f) return null
-        val bpm = (a.bpm.toDouble() + b.bpm) / 2
         // quasi tutta la musica fatta al computer ha un tempo tondo: usarlo evita di sbagliare il conto su un brano lungo
-        val round = Math.round(bpm * 2) / 2.0
-        val beat = 60_000.0 / if (abs(bpm / round - 1) < 0.00025) round else bpm
+        val beat = 60_000.0 / if (isRound(a, b)) round(a, b) else (a.bpm.toDouble() + b.bpm) / 2
         return ((b.downbeatMs - a.downbeatMs) / beat).takeIf { abs(it) <= MOST_BEATS }
     }
+
+    private fun round(a: BeatGrid, b: BeatGrid): Double = Math.round((a.bpm.toDouble() + b.bpm)) / 2.0
+
+    private fun isRound(a: BeatGrid, b: BeatGrid): Boolean = abs((a.bpm.toDouble() + b.bpm) / 2 / round(a, b) - 1) < 0.0001
+
+    /** Quanto un tempo è lontano da quelli in cui si conta di solito. */
+    private fun comfort(bpm: Float): Float = maxOf(80f - bpm, bpm - 160f, 0f)
 
     private fun Reading.weight(): Double = (grid?.confidence ?: 0f).toDouble()
     private fun Reading.barSure(): Boolean = (grid?.barConfidence ?: 0f) >= 0.5f
 
     private const val BAR = 4
-    private const val NEAR = 0.11
+    private const val NEAR = 0.124
+    /** Sotto questo scarto è l'errore normale della misura. */
+    private const val SMALL_MS = 12.0
     /** Oltre, l'errore sul tempo (circa 0,01%) può valere un quarto di battito. */
     private const val MOST_BEATS = 1_500.0
 }

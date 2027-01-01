@@ -40,10 +40,10 @@ class MixScoutTest {
         )
     }
 
-    private fun plan(out: Song, into: Song, last: MixMove? = null) = TransitionPlanner.plan(
+    private fun plan(out: Song, into: Song, last: MixMove? = null, dj: Boolean = true) = TransitionPlanner.plan(
         PlanInput(
             PlayableTrack("a", "A"), PlayableTrack("b", "B"), out.signature.durationMs, into.signature.durationMs, out.signature, into.signature,
-            AutoMixSettings(autoMixEnabled = true, djMode = true), 1f, 1f, effects = true, lastMove = last,
+            AutoMixSettings(autoMixEnabled = true, djMode = dj), 1f, 1f, effects = dj, lastMove = last,
         ),
     ) as MixPlan
 
@@ -139,5 +139,33 @@ class MixScoutTest {
 
     private companion object {
         const val BPM = 124.0
+    }
+
+    /** Senza Modalità DJ le parti scelgono il punto, ma il passaggio resta corto e dei brani si perde poco. */
+    @Test
+    fun plainListening_staysShort() {
+        val plan = plan(song(club), song(listOf(24 to "P") + club), dj = false)
+        assertEquals(MixMove.BLEND, plan.move)
+        assertTrue("$plan", plan.bars!! in 4..8)
+        assertTrue("$plan", barOf(plan.cueInMs.toDouble()) <= 4.1)
+        assertTrue("$plan", barOf(plan.cueOutMs.toDouble()) >= 112 - 8 - 8.1)
+    }
+
+    /** Un'intro fuori griglia: chi entra viene spostato di quanto serve, battuta per battuta, e poi torna a posto. */
+    @Test
+    fun lateIntro_isFollowed() {
+        val into = song(club)
+        val late = into.signature.copy(intro = into.signature.intro!!.copy(barShifts = listOf(40, 40) + List(20) { 0 }))
+        val straight = plan(song(club), into)
+        val followed = plan(song(club), Song(late, into.intro, into.outro))
+        assertTrue(straight.drift.isEmpty())
+        fun extra(bars: Double) = (followed.cueOutMs + bars * bar).toLong().let { at ->
+            followed.incomingTimeFor(at) - followed.cueInMs - (at - followed.cueOutMs) * followed.tempoRatio
+        }
+        assertEquals(40f, extra(2.0).toFloat(), 1.5f)
+        assertEquals(0f, extra(12.0).toFloat(), 1.5f)
+        // il cambio non è uno scalino
+        val steps = (0..120).map { extra(it / 10.0) }.zipWithNext { a, b -> abs(b - a) }
+        assertTrue("$steps", steps.max() < 6f)
     }
 }

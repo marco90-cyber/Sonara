@@ -81,6 +81,11 @@ data class WindowAnalysis(
      * Int. Sono livelli assoluti: [TrackMap] li confronta con i momenti pieni di tutto il brano.
      */
     val barLevels: List<Int> = emptyList(),
+    /**
+     * Ogni quattro battute, di quanti millisecondi i colpi veri sono dopo (+) o prima (-) della griglia. Quasi sempre
+     * zero; non lo è nelle intro montate a mano e nei brani suonati dal vivo.
+     */
+    val barShifts: List<Int> = emptyList(),
     val envelopeStart: Long = 0L,
     val envelope: String = "",
 ) {
@@ -136,8 +141,11 @@ object TrackAnalyzer {
     /** Mixxx: quanta parte del pezzo deve avere un tempo regolare perché il suo parere conti. */
     private const val MIN_STEADY = 0.6
     private const val SAME_TEMPO = 0.006
-    /** Sopra questa sicurezza il pettine non si fa correggere. */
-    private const val SURE_ALONE = 0.75
+    private const val MULTIPLE_MIN_BPM = 80.0
+    private const val MULTIPLE_MAX_BPM = 180.0
+    private const val MULTIPLE_WINS = 1.12
+    private const val SHIFT_BEATS = 16
+    private const val SHIFT_MIN_MS = 14.0
     private const val SECTION_WEIGHT = 1.5
     private const val SNARE_WEIGHT = 1.0
 
@@ -170,6 +178,23 @@ object TrackAnalyzer {
             return with(gridAt(sound.onsets, sound.framesPerSecond, old.period, old.confidence, (old.turn + quarters).mod(4))?.sure(old.confidence))
         }
 
+        /** Di quanto i colpi convincono di più se la griglia si sposta di [ms] (negativo = meno). */
+        fun gain(ms: Double): Double {
+            val old = fit ?: return 0.0
+            val here = old.downbeatFrame.mod(old.period)
+            val there = (old.downbeatFrame + ms / sound.frameMs).mod(old.period)
+            val mine = hits(sound.onsets, there, old.period)
+            val now = hits(sound.onsets, here, old.period)
+            val loud = (mine + now).maxOfOrNull { it[KICK_WEIGHTS.size] } ?: return 0.0
+            return kickMargin(mine, now, loud)
+        }
+
+        /** La stessa griglia spostata di pochi millisecondi. */
+        fun nudged(ms: Double): Reading {
+            val old = fit ?: return this
+            return with(GridFit(old.bpm, old.period, old.downbeatFrame + ms / sound.frameMs, old.confidence, old.barConfidence, old.sides, old.bars, old.turn))
+        }
+
         /** L'inizio della battuta è [beats] battiti più avanti. */
         fun turned(beats: Int): Reading {
             val old = fit ?: return this
@@ -181,7 +206,7 @@ object TrackAnalyzer {
 
         private fun with(next: GridFit?): Reading {
             val grid = next?.let { sound.grid(it) }
-            return Reading(sound, next, analysis.copy(grid = grid, phrases = sound.phrases(grid), barLevels = sound.barLevels(grid)))
+            return Reading(sound, next, analysis.copy(grid = grid, phrases = sound.phrases(grid), barLevels = sound.barLevels(grid), barShifts = sound.barShifts(grid)))
         }
     }
 
@@ -199,21 +224,58 @@ object TrackAnalyzer {
             barConfidence = fit.barConfidence.toFloat(),
         )
 
+        fun barShifts(grid: BeatGrid?): List<Int> = grid?.let { barShifts(it, onsets, sampleRate, startMs) }.orEmpty()
+
         fun barLevels(grid: BeatGrid?): List<Int> = grid?.let { barLevels(it, onsets, sampleRate, startMs) }.orEmpty()
 
         fun phrases(grid: BeatGrid?): List<PhraseMark> = grid?.let { phraseMarks(it, onsets, frameMs, centerMs(0.0)) }.orEmpty()
     }
 
     /**
-     * Il pettine e il metodo di Mixxx sbagliano in casi diversi (terzine, bassi in levare, cassa spezzata): se dicono
-     * lo stesso tempo è quello giusto anche quando il pettine da solo era incerto; se no vince chi è più sicuro.
+     * Il pettine e il metodo di Mixxx sbagliano in casi diversi, e quasi sempre di 3/2 o 4/3 (100 invece di 150, 93
+     * invece di 140). A decidere è [binary]: col tempo giusto i colpi cadono sui sedicesimi, con quello sbagliato sui
+     * terzi. Su 30 brani di prova, letti a pezzi, ha sempre indicato il tempo giusto.
      */
     private fun secondOpinion(sound: Sound, own: GridFit?, other: MixxxBeats.Tempo?): GridFit? {
-        if (other == null || other.steady < MIN_STEADY) return own
-        val same = own != null && listOf(0.5, 1.0, 2.0).any { abs(own.bpm / other.bpm / it - 1.0) < SAME_TEMPO }
-        if (same) return own?.sure(0.6 + 0.3 * other.steady)
-        if (own != null && own.confidence >= SURE_ALONE) return own
-        return fitGrid(sound.onsets, sound.framesPerSecond, sound.dj, other.bpm)?.sure(0.6 + 0.2 * other.steady) ?: own
+        val steady = other?.takeIf { it.steady >= MIN_STEADY }
+        if (own == null && steady == null) return null
+        val same = own != null && steady != null && listOf(0.5, 1.0, 2.0).any { abs(own.bpm / steady.bpm / it - 1.0) < SAME_TEMPO }
+        val seconds = sound.framesPerSecond * 60
+        val known = listOfNotNull(own?.bpm, steady?.bpm?.takeIf { !same })
+        val scores = HashMap<Double, Double>()
+        for (bpm in known) scores[bpm] = binary(sound.onsets.novelty, seconds / bpm)
+        val trusted = known.maxBy { scores.getValue(it) }
+        // un multiplo che nessuno dei due ha detto deve essere molto più convincente
+        val multiple = known.flatMap { bpm -> listOf(2.0 / 3, 3.0 / 4, 4.0 / 3, 3.0 / 2).map { bpm * it } }
+            .filter { it in MULTIPLE_MIN_BPM..MULTIPLE_MAX_BPM }
+            .maxByOrNull { bpm -> binary(sound.onsets.novelty, seconds / bpm).also { scores[bpm] = it } }
+        val best = if (multiple != null && scores.getValue(multiple) > scores.getValue(trusted) * MULTIPLE_WINS) multiple else trusted
+        if (own != null && best == own.bpm) return if (same) own.sure(0.6 + 0.3 * steady!!.steady) else own
+        // scelto dal confronto: ci si può contare se qualcuno l'aveva detto e i battiti sono regolari
+        val sure = if (best == trusted) 0.6 + 0.25 * (steady?.steady ?: 0.0) else 0.7
+        return fitGrid(sound.onsets, sound.framesPerSecond, sound.dj, best)?.sure(sure) ?: own
+    }
+
+    /** Quanto più del solito suonano i sedicesimi di un battito lungo [period], nella posizione migliore (1 = niente). */
+    private fun binary(novelty: FloatArray, period: Double): Double {
+        val bins = 96
+        val sum = DoubleArray(bins)
+        val count = IntArray(bins)
+        for (i in novelty.indices) {
+            val at = i / period
+            val bin = ((at - kotlin.math.floor(at)) * bins).toInt().coerceAtMost(bins - 1)
+            sum[bin] += novelty[i].toDouble()
+            count[bin]++
+        }
+        val profile = DoubleArray(bins) { sum[it] / count[it].coerceAtLeast(1) }
+        val mean = profile.average()
+        if (mean <= 0.0) return 0.0
+        // il battito conta più del levare e il levare più dei sedicesimi: una cassa da sola sta bene anche su un tempo
+        // di 3/4, ma lì cade ogni volta in un punto diverso
+        val weights = doubleArrayOf(1.0, 0.3, 0.6, 0.3)
+        return (0 until bins).maxOf { shift ->
+            (0 until 4).sumOf { q -> weights[q] * (-1..1).sumOf { profile[(shift + q * bins / 4 + it).mod(bins)] } }
+        } / 3 / mean
     }
 
     private fun describe(pcm: FloatArray, sound: Sound, fit: GridFit?, key: Pair<String, Float>?): WindowAnalysis {
@@ -247,6 +309,7 @@ object TrackAnalyzer {
             phrases = sound.phrases(grid),
             bands = bandColumns(onsets.bandEnergy, frameMs),
             barLevels = sound.barLevels(grid),
+            barShifts = sound.barShifts(grid),
             envelopeStart = envelope.firstBlock,
             envelope = envelope.encode(),
         )
@@ -316,6 +379,59 @@ object TrackAnalyzer {
         }
     }
 
+    /** Vedi [WindowAnalysis.barShifts]. Uno scarto vale se è netto e si ripete nel gruppo accanto: un suono solo non basta. */
+    private fun barShifts(grid: BeatGrid, onsets: Onsets, sampleRate: Int, startMs: Double): List<Int> {
+        val novelty = onsets.novelty
+        fun frame(ms: Double) = ((ms - startMs) * sampleRate / 1000 - ONSET_FFT * 7 / 8) / HOP
+        val beat = grid.beatMs * sampleRate / 1000 / HOP
+        val frameMs = HOP * 1000.0 / sampleRate
+        val first = frame(TrackMap.firstBar(grid, startMs))
+        val groups = ((novelty.size - first) / (beat * SHIFT_BEATS)).toInt()
+        if (groups < 2) return emptyList()
+        val reach = (beat * 0.16 * 2).toInt()
+        val found = DoubleArray(groups) { g ->
+            // quanto suonano battiti e mezzi battiti spostati di mezzo frame alla volta
+            fun strength(shift: Double): Double {
+                var sum = 0.0
+                for (k in 0 until SHIFT_BEATS * 2) {
+                    val at = first + (g * SHIFT_BEATS + k / 2.0) * beat + shift
+                    if (at >= 0 && at < novelty.size - 1) sum += interpolate(novelty, at)
+                }
+                return sum / (SHIFT_BEATS * 2)
+            }
+            var best = 0.0
+            var top = 0.0
+            for (i in -reach..reach) {
+                val value = strength(i / 2.0)
+                if (value > top) {
+                    top = value
+                    best = i / 2.0
+                }
+            }
+            val here = maxOf(strength(-0.5), strength(0.0), strength(0.5))
+            val from = (first + g * SHIFT_BEATS * beat).toInt().coerceIn(0, novelty.size - 1)
+            val to = (first + (g + 1) * SHIFT_BEATS * beat).toInt().coerceIn(from + 1, novelty.size)
+            var mean = 0.0
+            for (i in from until to) mean += novelty[i]
+            mean /= to - from
+            when {
+                // pochi colpi: non si può dire
+                top <= mean * 2 -> Double.NaN
+                top > here * 1.3 && abs(best * frameMs) >= SHIFT_MIN_MS -> best * frameMs
+                else -> 0.0
+            }
+        }
+        val sure = DoubleArray(groups) { g ->
+            val near = listOfNotNull(found.getOrNull(g - 1), found.getOrNull(g + 1))
+            if (found[g].isNaN() || found[g] == 0.0 || near.any { abs(it - found[g]) < SHIFT_MIN_MS }) found[g] else 0.0
+        }
+        // dove non si può dire vale lo scarto del gruppo sicuro più vicino, entro otto battute
+        return List(groups) { g ->
+            val value = if (sure[g].isNaN()) listOf(g - 1, g + 1, g - 2, g + 2).firstNotNullOfOrNull { k -> sure.getOrNull(k)?.takeIf { !it.isNaN() } } ?: 0.0 else sure[g]
+            value.roundToInt()
+        }
+    }
+
     /** Vedi [WindowAnalysis.barLevels]. La cassa è quanto sale il fondo sui quattro battiti, non quanto basso c'è. */
     private fun barLevels(grid: BeatGrid, onsets: Onsets, sampleRate: Int, startMs: Double): List<Int> {
         val size = onsets.rmsDb.size
@@ -325,12 +441,13 @@ object TrackAnalyzer {
         val first = TrackMap.firstBar(grid, startMs)
         val out = ArrayList<Int>()
         var at = frame(first)
+        val shifts = barShifts(grid, onsets, sampleRate, startMs)
         fun pack(value: Double): Int = ((10 * log10(value + 1e-9) + 90) * 2).roundToInt().coerceIn(0, 255)
         while (at + 4 * beatFrames <= size - 1) {
             var kick = 0.0
             var heard = 0
             for (beat in 0 until 4) {
-                val k = (at + beat * beatFrames).roundToInt()
+                val k = (at + beat * beatFrames + (shifts.getOrNull(out.size / 4) ?: 0) * sampleRate / 1000.0 / HOP).roundToInt()
                 // il primo battito di un brano che parte a tempo zero non ha un «prima» da confrontare
                 if (k !in 4..size - 6) continue
                 kick += rise(onsets.sub, k) + rise(onsets.punch, k) / 2

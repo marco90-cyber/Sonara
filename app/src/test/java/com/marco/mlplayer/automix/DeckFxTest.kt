@@ -98,6 +98,14 @@ class DeckFxTest {
         assertEquals(0.0, level(out, 12.05, 3.0), 1e-4)
     }
 
+    /** Con i brani lenti la rincorsa dura una battuta sola e poi tace. */
+    @Test
+    fun shortRoll_lastsOneBar() {
+        val out = play(FxPlan(FxPlan.Kind.SHORT_ROLL, 2_000.0, beatMs))
+        assertTrue(level(out, 4.0, 1.0) > 0.01 && level(out, 7.0, 1.0) > 0.01)
+        assertEquals(0.0, level(out, 8.05, 3.0), 1e-4)
+    }
+
     @Test
     fun brake_slowsDownAndStops() {
         val tone = FloatArray(rate * 8 * 2) { i -> (0.5 * sin(2 * PI * 1_000 * (i / 2) / rate)).toFloat() }

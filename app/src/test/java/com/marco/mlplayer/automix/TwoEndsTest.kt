@@ -101,4 +101,29 @@ class TwoEndsTest {
         assertEquals(a.grid, result.intro?.grid)
         assertEquals(b.grid, result.outro?.grid)
     }
+
+    /** Lo stesso tempo contato una volta intero e una doppio: dopo i due capi usano lo stesso numero. */
+    @Test
+    fun octaves_becomeTheSame() {
+        val (a, b) = ends(256.0)
+        val result = TwoEnds.reconcile(a, b.at(bpm * 2))
+        assertEquals(result.intro!!.grid!!.bpm, result.outro!!.grid!!.bpm, 0.05f)
+        assertEquals(bpm.toFloat(), result.outro!!.grid!!.bpm, 0.05f)
+    }
+
+    /** Un'intro suonata 45 ms in ritardo sul resto del brano: la griglia resta quella del brano e lo scarto si misura. */
+    @Test
+    fun lateIntro_isMeasured() {
+        val late = 0.045
+        val split = (16 * 4 * beat / 1000 + 0.3).let { (it * RATE).toInt() }
+        val pcm = AutoMixSignals.dance(bpm, 80.0, 0.4)
+        AutoMixSignals.dance(bpm, 80.0, 0.4 + late).copyInto(pcm, 0, 0, split)
+        val window = TrackAnalyzer.read(pcm, RATE, 0.0, dj = true).analysis
+        val off = (window.grid!!.downbeatMs - 400.0) / beat
+        assertEquals("fuori di $off battiti", 0.0, abs(off - Math.round(off)), 0.03)
+        val shifts = window.barShifts
+        assertTrue("$shifts", shifts.take(3).all { abs(it - 45) <= 8 } && shifts.drop(5).all { it == 0 })
+        // e un brano tutto sulla griglia non ne ha
+        assertTrue(TrackAnalyzer.read(AutoMixSignals.dance(bpm, 80.0, 0.4), RATE, 0.0, dj = true).analysis.barShifts.all { it == 0 })
+    }
 }
