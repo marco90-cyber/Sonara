@@ -17,7 +17,8 @@ import kotlin.math.sqrt
  * - la cassa non deve mancare e il livello non deve crollare a metà;
  * - due melodie piene o due voci insieme no;
  * - non si butta via un ritornello di chi esce, né la parte buona di chi entra;
- * - si entra, si scambiano i bassi e si esce dove cambia una parte.
+ * - si entra, si scambiano i bassi e si esce dove cambia una parte;
+ * - quando il vecchio finisce, il nuovo apre il suo drop o il suo break: mai a metà di uno dei due.
  */
 internal object MixScout {
     /**
@@ -40,7 +41,7 @@ internal object MixScout {
         val droppedBefore: Boolean,
     )
 
-    private val LENGTHS = listOf(4, 8, 16, 24, 32, 48, 64)
+    private val LENGTHS = listOf(4, 8, 12, 16, 20, 24, 32, 48, 64)
 
     /** I passaggi migliori con sovrapposizione, dal più convincente. */
     fun blends(out: TrackMap, into: TrackMap, limits: Limits, most: Int = 24): List<Spot> {
@@ -49,15 +50,16 @@ internal object MixScout {
         val intoSkip = skip(into, limits.intoFrom)
         val outAnchor = anchor(out)
         val intoAnchor = anchor(into)
+        val close = closing(out, limits.outEnd)
         for (bars in LENGTHS) {
             if (bars > limits.longest) break
             val span = (bars * limits.pace).roundToInt()
             for (o in limits.outFrom..limits.outEnd - bars) {
-                // si comincia sempre a gruppi di 4 battute, contate da dove il brano cambia parte
-                if ((o - outAnchor).mod(4) != 0 && out.partStarting(o) == null) continue
+                // si comincia a gruppi di 4 battute contate da dove il brano cambia parte, o contandole all'indietro dalla sua fine
+                if ((o - outAnchor).mod(4) != 0 && out.partStarting(o) == null && o + bars != close) continue
                 for (i in limits.intoFrom..minOf(limits.intoFrom + limits.mostSkip, into.bars.size - span)) {
                     if ((i - intoAnchor).mod(4) != 0 && i != limits.intoFrom) continue
-                    val fixed = edges(out, into, o, i, bars, span, outAnchor, intoAnchor) + LENGTH_VALUE * ln(bars / 4.0) / LN2 - outLoss[o + bars] - intoSkip[i]
+                    val fixed = edges(out, into, o, i, bars, span, outAnchor, intoAnchor, close) + LENGTH_VALUE * ln(bars / 4.0) / LN2 - (if (bars > 4 && bars % 8 != 0) ODD_LENGTH else 0.0) - outLoss[o + bars] - intoSkip[i]
                     val swaps = LinkedHashSet<Int>().apply {
                         add(bars / 2)
                         for (p in out.parts) add(p.from - o)
@@ -68,8 +70,11 @@ internal object MixScout {
                         found += Spot(o, i, bars, swap, false, fixed + swapValue(out, into, o, i, swap, limits.pace) - heard(out, into, o, i, bars, swap, false, limits.pace))
                     }
                     if (limits.allowDrop && bars >= 8 && o + bars < limits.outEnd + 1 && lands(into, i + span)) {
-                        val value = if (limits.droppedBefore) -DROP_VALUE else DROP_VALUE
-                        found += Spot(o, i, bars, bars, true, fixed + value - heard(out, into, o, i, bars, bars, true, limits.pace))
+                        // meglio di tutto se parte dove il vecchio finisce; con poche battute sotto vale solo lì, e non due volte di fila
+                        val value = if (limits.droppedBefore || bars < 16 && o + bars != close) 0.0 else DROP_VALUE
+                        // aspettare il drop mentre il vecchio sta già svanendo fa un buco
+                        val fading = TAIL_BAR * 2 * (o + bars - close).coerceAtLeast(0)
+                        found += Spot(o, i, bars, bars, true, fixed + value - fading - heard(out, into, o, i, bars, bars, true, limits.pace))
                     }
                 }
             }
@@ -119,17 +124,50 @@ internal object MixScout {
     private fun anchor(map: TrackMap): Int = map.parts.drop(1).maxByOrNull { it.change }?.from ?: map.parts.firstOrNull()?.from ?: 0
 
     /** Quanto è giusto cominciare e finire lì: sul cambio di una parte, e con le frasi dei due brani in fila. */
-    private fun edges(out: TrackMap, into: TrackMap, o: Int, i: Int, bars: Int, span: Int, outAnchor: Int, intoAnchor: Int): Double {
+    private fun edges(out: TrackMap, into: TrackMap, o: Int, i: Int, bars: Int, span: Int, outAnchor: Int, intoAnchor: Int, close: Int): Double {
         var value = 0.0
         out.partStarting(o)?.let { value += 2.0 * it.change }
-        // alla fine: chi entra cambia parte (meglio se cresce) o chi esce sta per cambiarla
-        into.partStarting(i + span)?.let { value += (if (it.rise > 0) 2.5 else 1.0) * it.change }
-        out.partStarting(o + bars)?.let { value += 1.0 * it.change }
+        value += landing(into, i + span)
+        // e chi esce ha finito la sua parte
+        out.partStarting(o + bars)?.let { value += (if (it.rise < 0) 1.5 else 1.0) * it.change }
+        // l'ultimo drop dura anche 9 o 17 battute: il cambio va dove finisce davvero, non una battuta prima
+        val closes = o + bars == close
+        // la coda che sfuma si può lasciare sotto al nuovo, ma non è musica da aspettare
+        if (o + bars > close) value -= TAIL_BAR * (o + bars - close)
+        val cut = out.partAt(o + bars)
+        if (!closes && cut != null && cut.to - (o + bars) in 1..SCRAP && out.bars[o + bars].density > 0.6) value -= CUT_SHORT
+        // se il vecchio finisce proprio dove il nuovo cambia parte, le frasi sono già in fila
+        if (closes && (into.partStarting(i + span)?.change ?: 0.0) >= CLEAR_CHANGE) return value
         val slip = (o - outAnchor) - (i - intoAnchor)
         if (slip.mod(8) != 0) value -= OFF_PHRASE else if (slip.mod(16) != 0) value -= 0.4
         if ((o - outAnchor).mod(8) != 0) value -= 1.0
         return value
     }
+
+    /** La battuta in cui chi esce ha finito davvero: dove comincia la coda che sfuma, o l'ultima se finisce netto. */
+    private fun closing(out: TrackMap, outEnd: Int): Int =
+        out.parts.lastOrNull { it.from < outEnd }?.takeIf { it.rise < 0 && it.change >= CLEAR_CHANGE && outEnd - it.from <= LONGEST_TAIL }?.from ?: outEnd
+
+    /**
+     * A che punto è chi entra quando resta solo, alla battuta [at]. Bene se lì comincia una parte: il drop, o il break
+     * dopo che il suo ritmo ha accompagnato fuori l'altro. Male a metà del drop, peggio se il break è già cominciato.
+     */
+    private fun landing(into: TrackMap, at: Int): Double {
+        val here = into.partAt(at) ?: return 0.0
+        if (opensBreak(into, at)) return BREAK_VALUE * here.change
+        val fresh = if (here.from == at) here.change else 0.0
+        val value = (if (here.rise > 0) 2.5 else 1.0) * fresh
+        val middle = when (here.kind) {
+            PartKind.INTRO, PartKind.OUTRO -> 0.0
+            PartKind.DROP, PartKind.GROOVE -> MID_PART
+            PartKind.BREAK, PartKind.BUILD -> if (into.bars[at].hasKick) MID_PART else MID_BREAK
+        }
+        return value - middle * (1 - fresh / CLEAR_CHANGE).coerceAtLeast(0.0)
+    }
+
+    /** Alla battuta [at] se ne va la cassa che c'era fino a lì. */
+    private fun opensBreak(map: TrackMap, at: Int): Boolean =
+        map.partStarting(at)?.let { it.rise < 0 && !map.bars[at].hasKick } == true && at >= 4 && map.bars.subList(at - 4, at - 1).all { it.hasKick }
 
     /** I bassi passano bene dove chi entra si riempie o chi esce si svuota, e solo se chi entra ce li ha. */
     private fun swapValue(out: TrackMap, into: TrackMap, o: Int, i: Int, swap: Int, pace: Double): Double {
@@ -151,7 +189,9 @@ internal object MixScout {
     /** I difetti di quello che si sentirebbe, da qualche battuta prima a qualche battuta dopo. Più è alto, peggio è. */
     private fun heard(out: TrackMap, into: TrackMap, o: Int, i: Int, bars: Int, swap: Int, drop: Boolean, pace: Double): Double {
         val shape = if (drop) MixShape.TAKEOVER else MixShape.BASS_SWAP
-        val pivot = if (drop) 1f else swap.toFloat() / bars
+        // il cambio sul drop dura una battuta in più: la coda dell'eco
+        val length = if (drop) bars + 1 else bars
+        val pivot = (if (drop) bars else swap).toFloat() / length
         val before = o - AROUND
         val loud = DoubleArray(bars + 2 * AROUND)
         val kick = DoubleArray(loud.size)
@@ -163,7 +203,7 @@ internal object MixScout {
             val (gainA, gainB) = when {
                 bar < 0 -> 1f to 0f
                 bar >= bars -> 0f to 1f
-                else -> MixCurve.gains((bar + 0.5f) / bars, shape, pivot)
+                else -> MixCurve.gains((bar + 0.5f) / length, shape, pivot)
             }
             val lowA = if (bar < swap) gainA.toDouble() else 0.0
             val lowB = if (bar >= swap) gainB.toDouble() else 0.0
@@ -194,7 +234,8 @@ internal object MixScout {
             if (beatAround > TrackMap.KICK_ON && kick[k] < 0.4) cost += 0.7
         }
         // chi resta deve poi reggere da solo
-        if (before >= 0 && beatAround <= TrackMap.KICK_ON && loud.takeLast(AROUND).average() < 0.35) cost += 2.0
+        val opens = opensBreak(into, i + (bars * pace).roundToInt())
+        if (!opens && before >= 0 && beatAround <= TrackMap.KICK_ON && loud.takeLast(AROUND).average() < 0.35) cost += 2.0
         return cost
     }
 
@@ -225,6 +266,19 @@ internal object MixScout {
     private const val OFF_PHRASE = 3.0
     /** Ogni raddoppio della durata: due brani che stanno bene insieme si lasciano insieme. */
     private const val LENGTH_VALUE = 1.5
-    private const val DROP_VALUE = 2.0
+    /** 12 e 20 battute solo se servono a far combaciare le parti. */
+    private const val ODD_LENGTH = 0.7
+    private const val DROP_VALUE = 3.0
+    private const val BREAK_VALUE = 5.0
+    /** Restare soli a metà di una parte piena, o a break già cominciato. */
+    private const val MID_PART = 2.0
+    private const val MID_BREAK = 3.5
+    private const val CLEAR_CHANGE = 0.4
+    /** Lasciare indietro solo le ultime battute di una parte piena. */
+    private const val SCRAP = 3
+    private const val CUT_SHORT = 2.0
+    private const val TAIL_BAR = 0.5
+    /** Una coda più lunga è un finale su cui si può mixare. */
+    private const val LONGEST_TAIL = 5
     private const val LN2 = 0.6931471805599453
 }

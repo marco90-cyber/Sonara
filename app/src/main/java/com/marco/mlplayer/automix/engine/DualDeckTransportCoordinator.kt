@@ -129,7 +129,12 @@ class DualDeckTransportCoordinator(
     /** The songs and analysis the current decision was made from, for the mix view. */
     private var planContext: PlanContext? = null
 
+    /** Il passaggio scelto guardando tutto il brano, da riprendere se si torna indietro. */
+    private var wholePlan: MixPlan? = null
+    private var replans = 0
+
     private class PlanContext(
+        val input: PlanInput,
         val outgoing: PlayableTrack,
         val incoming: PlayableTrack,
         val outgoingDurationMs: Long,
@@ -247,25 +252,36 @@ class DualDeckTransportCoordinator(
         val settled = analyzer.isSettled(outKey) && analyzer.isSettled(inKey)
         if (inputs != decisionInputs && (settled || remaining <= DECIDE_BY_REMAINING_MS)) {
             decisionInputs = inputs
-            decision = TransitionPlanner.plan(
-                PlanInput(
-                    outgoing = current,
-                    incoming = next,
-                    outgoingDurationMs = tick.durationMs,
-                    incomingDurationMs = inSignature?.durationMs ?: next.durationMs ?: 0L,
-                    outgoingSignature = outSignature,
-                    incomingSignature = inSignature,
-                    settings = settings,
-                    userSpeed = userParameters.speed,
-                    userPitch = userParameters.pitch,
-                    effects = effects,
-                    lastMove = lastMove,
-                ),
-            ).also { logDecision(current, next, it) }
+            val input = PlanInput(
+                outgoing = current,
+                incoming = next,
+                outgoingDurationMs = tick.durationMs,
+                incomingDurationMs = inSignature?.durationMs ?: next.durationMs ?: 0L,
+                outgoingSignature = outSignature,
+                incomingSignature = inSignature,
+                settings = settings,
+                userSpeed = userParameters.speed,
+                userPitch = userParameters.pitch,
+                effects = effects,
+                lastMove = lastMove,
+            )
+            decision = TransitionPlanner.plan(input).also { logDecision(current, next, it) }
             cancelFx()
-            planContext = PlanContext(current, next, tick.durationMs, outSignature, inSignature)
+            wholePlan = decision as? MixPlan
+            replans = 0
+            planContext = PlanContext(input, current, next, tick.durationMs, outSignature, inSignature)
             cuedStandbyFor = null
         }
+        // tornati indietro nel brano: di nuovo il passaggio scelto per tutto il brano
+        wholePlan?.let { whole ->
+            if (decision !== whole && tick.positionMs + BACK_MARGIN_MS < minOf(whole.startOutAtMs().toDouble(), whole.fx?.atMs ?: Double.MAX_VALUE)) {
+                cancelFx()
+                decision = whole
+                replans = 0
+                cuedStandbyFor = null
+            }
+        }
+        (decision as? MixPlan)?.let { if (replanFrom(it, tick)) cuedStandbyFor = null }
         publishPlan()
 
         val plan = decision as? MixPlan ?: return
@@ -376,6 +392,25 @@ class DualDeckTransportCoordinator(
             move = MixMove.BLEND,
             why = null,
         )
+    }
+
+    /**
+     * Ci si è spostati oltre l'inizio del passaggio (o il brano dopo è arrivato tardi): invece di accorciare quello
+     * vecchio, che avrebbe le parti sfasate, se ne sceglie uno nuovo con quello che resta del brano.
+     */
+    private fun replanFrom(plan: MixPlan, tick: Tick): Boolean {
+        // rullo e freno cominciano prima del passaggio: se non sono partiti in tempo, il punto è perso
+        val missedFx = plan.fx?.let { armedFx == null && it.atMs <= plan.cueOutMs && tick.positionMs > it.atMs - FX_LAST_CALL_MS } == true
+        if (replans >= MOST_REPLANS || !missedFx && tick.positionMs <= plan.startOutAtMs() + LATE_START_TOLERANCE_MS) return false
+        val input = planContext?.input ?: return false
+        replans++
+        val from = tick.positionMs + REPLAN_LEAD_MS
+        val next = TransitionPlanner.plan(input.copy(fromMs = from)) as? MixPlan ?: return false
+        if (!next.beatLocked && next.fx == null || next.startOutAtMs() < tick.positionMs + LATE_LEAD_MS) return false
+        cancelFx()
+        decision = next
+        logDecision(input.outgoing, input.incoming, next)
+        return true
     }
 
     /** The user landed inside or past the window (seek, late resolve): a short clean fade from here. */
@@ -670,6 +705,8 @@ class DualDeckTransportCoordinator(
         decisionInputs = null
         cuedStandbyFor = null
         planContext = null
+        wholePlan = null
+        replans = 0
         if (!keepTelemetry && _telemetry.value.phase != BlendPhase.MIX_COMPLETED) {
             _telemetry.value = DeckBlendTelemetry.IDLE
         }
@@ -901,6 +938,10 @@ class DualDeckTransportCoordinator(
         private const val LATE_FADE_MS = 6_000L
         private const val LATE_LEAD_MS = 1_500L
         private const val LATE_MIN_BARS = 4
+        /** Tempo per portare il brano dopo nel punto nuovo e caricarlo. */
+        private const val REPLAN_LEAD_MS = 4_000L
+        private const val BACK_MARGIN_MS = 3_000L
+        private const val MOST_REPLANS = 4
         /** Quanto ci mette un deck già pronto a farsi sentire. */
         private const val START_LATENCY_MS = 60L
         private const val CUT_AHEAD_MS = 25f

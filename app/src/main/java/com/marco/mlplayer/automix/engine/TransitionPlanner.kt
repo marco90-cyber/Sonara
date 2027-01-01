@@ -119,6 +119,8 @@ data class PlanInput(
     val effects: Boolean = false,
     /** Il passaggio di prima, per non ripetere sempre lo stesso effetto. */
     val lastMove: MixMove? = null,
+    /** Il passaggio non può cominciare prima di qui: serve quando ci si è spostati nel brano. */
+    val fromMs: Long = 0L,
 )
 
 /**
@@ -231,7 +233,7 @@ object TransitionPlanner {
             val overlap = bars * barMs
             val latest = outGrid.downbeatAtOrBefore(outEnd - overlap)
             val cueOuts = (0..if (dj) DJ_PHRASE_SEARCH_BARS else MAX_PHRASE_SEARCH_BARS).map { latest - it * barMs }
-                .filter { it >= outro.startMs && it >= input.outgoingDurationMs * 0.5 }
+                .filter { it >= outro.startMs && it >= input.outgoingDurationMs * 0.5 && it >= input.fromMs }
             cueIns(inGrid, intro, inStart, overlap * ratio).flatMap { cueIn ->
                 cueOuts.map { cueOut ->
                     Candidate(bars, cueOut, cueIn, overlap, ((latest - cueOut) / barMs).roundToLong().toInt())

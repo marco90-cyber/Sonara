@@ -141,7 +141,9 @@ internal object DjMoves {
     private fun spot(input: PlanInput, outEnd: Long, inStart: Long, tail: Int): Points? {
         val out = Maps.out(input) ?: return null
         val into = Maps.into(input)
-        val limits = Maps(out, into ?: out).limits(input, outEnd, inStart, 1.0)
+        // il rullo comincia due battute prima dello stacco
+        val lead = if (input.fromMs > 0 && tail == 0) (2 * out.barMs).toLong() else 0L
+        val limits = Maps(out, into ?: out).limits(if (lead > 0) input.copy(fromMs = input.fromMs + lead) else input, outEnd, inStart, 1.0)
         val spot = MixScout.cut(out, into, limits, tail) ?: return null
         val text = if (into != null) MixScout.explain(out, into, spot, 1.0) else ""
         return Points(out.hitAt(spot.out), into?.hitAt(spot.into)?.coerceAtLeast(0.0), if (into != null) spot.into else null, text)
@@ -172,7 +174,7 @@ internal object DjMoves {
         val last = grid.downbeatAtOrBefore(limit)
         val vocals = input.outgoingSignature?.vocals
         return (0..SEARCH_BARS).map { last - it * grid.barMs }
-            .filter { it - needMs >= outro.startMs && it >= input.outgoingDurationMs * 0.5 }
+            .filter { it - needMs >= maxOf(outro.startMs, input.fromMs) && it >= input.outgoingDurationMs * 0.5 }
             .maxByOrNull { at ->
                 val section = outro.phrases.filter { abs(it.ms - at) <= grid.barMs / 4 }.maxOfOrNull { abs(it.shiftDb).toDouble() } ?: 0.0
                 val singing = vocals?.any { it.startMs < at - 300 && it.endMs > at + 300 } == true

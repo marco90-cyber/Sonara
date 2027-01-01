@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sqrt
 
@@ -130,15 +131,32 @@ class DeckEqStageTest {
         }
     }
 
-    /** Sul drop e nello stacco il brano nuovo prende tutto in un colpo; quello vecchio lo chiude il suo effetto. */
+    /** Sul drop il brano nuovo sale senza scalini: sotto fino a quattro battute prima, quasi tutto sul drop, tutto alla fine. */
     @Test
-    fun takeoverAndCut_openOnThePivot() {
-        for (shape in listOf(MixShape.TAKEOVER, MixShape.CUT)) {
-            assertEquals(0f, MixCurve.gains(0f, shape, 0.8f).second, 1e-6f)
-            assertTrue(MixCurve.gains(0.79f, shape, 0.8f).second < 0.85f)
-            assertEquals(1f, MixCurve.gains(0.8f, shape, 0.8f).second, 1e-6f)
-            assertEquals(1f, MixCurve.gains(1f, shape, 0.8f).second, 1e-6f)
+    fun takeover_climbsSmoothly() {
+        for (bars in listOf(8, 16, 32)) {
+            val pivot = bars / (bars + 1f)
+            val curve = (0..1_000).map { MixCurve.gains(it / 1_000f, MixShape.TAKEOVER, pivot) }
+            fun at(bar: Float) = MixCurve.gains(bar / (bars + 1), MixShape.TAKEOVER, pivot)
+            assertEquals(0f, curve.first().second, 1e-6f)
+            assertEquals(1f, curve.last().second, 1e-6f)
+            assertTrue("$bars: ${at(bars * 0.6f)}", at(bars * 0.6f).second < 0.65f)
+            assertTrue("$bars: ${at(bars.toFloat())}", at(bars.toFloat()).second in 0.9f..0.99f)
+            for ((a, b) in curve.zipWithNext()) {
+                assertTrue("$bars: scalino $a $b", b.second - a.second in -1e-4f..0.02f && abs(b.first - a.first) < 0.02f)
+                assertTrue("$bars: troppo forte $b", b.first + b.second <= 1.65f)
+                // la somma dei due non cala mentre ci si passa il comando
+                if (a.second > 0.3f) assertTrue("$bars: buco $b", b.first * b.first + b.second * b.second > 0.9f)
+            }
         }
+    }
+
+    /** Nello stacco il brano nuovo prende tutto in un colpo; quello vecchio lo chiude il suo effetto. */
+    @Test
+    fun cut_opensOnThePivot() {
+        assertEquals(0f, MixCurve.gains(0.79f, MixShape.CUT, 0.8f).second, 1e-6f)
+        assertEquals(1f, MixCurve.gains(0.8f, MixShape.CUT, 0.8f).second, 1e-6f)
+        assertEquals(1f, MixCurve.gains(1f, MixShape.CUT, 0.8f).second, 1e-6f)
         assertEquals(1f, MixCurve.gains(0f, MixShape.CUT, 0f).second, 1e-6f)
         // lo scambio dei bassi segue il punto scelto
         val (o, i) = MixCurve.gains(0.7f, MixShape.BASS_SWAP, 0.7f)

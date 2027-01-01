@@ -40,10 +40,10 @@ class MixScoutTest {
         )
     }
 
-    private fun plan(out: Song, into: Song, last: MixMove? = null, dj: Boolean = true) = TransitionPlanner.plan(
+    private fun plan(out: Song, into: Song, last: MixMove? = null, dj: Boolean = true, fromMs: Long = 0) = TransitionPlanner.plan(
         PlanInput(
             PlayableTrack("a", "A"), PlayableTrack("b", "B"), out.signature.durationMs, into.signature.durationMs, out.signature, into.signature,
-            AutoMixSettings(autoMixEnabled = true, djMode = dj), 1f, 1f, effects = dj, lastMove = last,
+            AutoMixSettings(autoMixEnabled = true, djMode = dj), 1f, 1f, effects = dj, lastMove = last, fromMs = fromMs,
         ),
     ) as MixPlan
 
@@ -167,5 +167,59 @@ class MixScoutTest {
         // il cambio non è uno scalino
         val steps = (0..120).map { extra(it / 10.0) }.zipWithNext { a, b -> abs(b - a) }
         assertTrue("$steps", steps.max() < 6f)
+    }
+
+    // le versioni radio: intro corta, niente finale su cui mixare, e l'ultimo drop che non dura per forza un multiplo di 8
+    private val shortIntro = listOf(8 to "P", 16 to "KHBPL", 24 to "PL", 8 to "PN", 32 to "KHBPL", 8 to "PL", 24 to "KHBPL", 2 to "P")
+    private val longIntro = listOf(20 to "HPL", 16 to "KHBP", 16 to "PL", 32 to "KHBPL", 16 to "PL", 17 to "KHBPL", 2 to "P")
+
+    /** La battuta di chi entra nel momento in cui resta solo, e quella di chi esce. */
+    private fun leftAlone(plan: MixPlan): Pair<Double, Double> {
+        val at = plan.cueOutMs + (if (plan.fx != null) plan.pivot.toDouble() else 1.0) * plan.overlapMs
+        return barOf(at) to barOf(plan.incomingTimeFor(at.toLong()).toDouble())
+    }
+
+    /** Intro corta: sta tutta sotto alla fine del vecchio, e il nuovo parte dove l'altro finisce. */
+    @Test
+    fun shortIntro_dropsWhenTheOldSongEnds() {
+        val plan = plan(song(shortIntro), song(shortIntro))
+        assertEquals(MixMove.DROP, plan.move)
+        assertEquals(0.0, barOf(plan.cueInMs.toDouble()), 0.1)
+        val (out, into) = leftAlone(plan)
+        assertEquals("chi esce", 120.0, out, 0.1)
+        assertEquals("chi entra", 8.0, into, 0.1)
+    }
+
+    /** Dopo un cambio sul drop si varia: il nuovo fa il suo drop sotto all'ultimo del vecchio, e apre il break quando resta solo. */
+    @Test
+    fun afterADrop_opensItsBreakWhenTheOldSongEnds() {
+        val (out, into) = leftAlone(plan(song(shortIntro), song(shortIntro), last = MixMove.DROP))
+        assertEquals("chi esce", 120.0, out, 0.1)
+        assertEquals("chi entra", 24.0, into, 0.1)
+    }
+
+    /** Intro lunga: il drop del nuovo parte dove finisce quello del vecchio, non una battuta prima. */
+    @Test
+    fun longIntro_dropsWhereTheOldDropEnds() {
+        val plan = plan(song(longIntro), song(longIntro))
+        assertEquals(MixMove.DROP, plan.move)
+        val (out, into) = leftAlone(plan)
+        assertEquals("chi esce", 117.0, out, 0.1)
+        assertEquals("chi entra", 20.0, into, 0.1)
+    }
+
+    /** Ci si sposta a passaggio già cominciato: quello nuovo è più corto ma finisce ancora su un cambio di parte. */
+    @Test
+    fun lateStart_keepsThePartsInLine() {
+        val a = song(shortIntro)
+        val b = song(shortIntro)
+        for (left in listOf(21, 17, 11)) {
+            val from = (300 + (120 - left) * bar).toLong()
+            val plan = plan(a, b, fromMs = from)
+            assertTrue("$left: $plan", plan.cueOutMs >= from - 50)
+            val (out, into) = leftAlone(plan)
+            assertEquals("$left chi esce", 120.0, out, 0.1)
+            assertTrue("$left chi entra $into", abs(into - 24) < 0.1 || abs(into - 8) < 0.1)
+        }
     }
 }

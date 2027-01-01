@@ -17,11 +17,13 @@ internal class Maps(val out: TrackMap, val into: TrackMap) {
         val last = minOf((outEnd - out.startMs) / out.barMs + 0.45, (input.outgoingDurationMs - out.startMs) / out.barMs + 0.02)
             .toInt().coerceIn(0, out.bars.size)
         val half = ceil((input.outgoingDurationMs * 0.5 - out.startMs) / out.barMs).toInt().coerceAtLeast(0)
+        // arrivati a passaggio già cominciato: solo quello che c'è ancora da sentire
+        val ahead = ceil((input.fromMs - out.startMs) / out.barMs - 0.02).toInt().coerceIn(0, out.bars.size)
         return MixScout.Limits(
             longest = minOf(longest, if (out.vocalsKnown && into.vocalsKnown || extended) 64 else 32),
             outEnd = last,
             // ascolto normale: dei brani si toglie poco, qualunque cosa dicano le parti
-            outFrom = if (dj) half else maxOf(half, last - longest - PLAIN_CUT_BARS),
+            outFrom = maxOf(ahead, if (dj) half else maxOf(half, last - longest - PLAIN_CUT_BARS)),
             intoFrom = ceil((inStart - into.startMs) / into.barMs - 0.25).toInt().coerceIn(0, into.bars.lastIndex),
             mostSkip = if (dj) DJ_SKIP_BARS else PLAIN_SKIP_BARS,
             pace = pace,
