@@ -51,8 +51,13 @@ internal object MixScout {
         val outAnchor = anchor(out)
         val intoAnchor = anchor(into)
         val close = closing(out, limits.outEnd)
-        for (bars in LENGTHS) {
-            if (bars > limits.longest) break
+        // oltre alle lunghezze solite, quelle che portano dall'inizio di chi entra al suo drop e al suo break: un'intro può durare 7 battute
+        val own = listOfNotNull(
+            into.parts.firstOrNull { it.from > limits.intoFrom && (it.kind == PartKind.DROP || it.kind == PartKind.GROOVE) },
+            into.parts.firstOrNull { opensBreak(into, it.from) },
+        ).map { ((it.from - limits.intoFrom) / limits.pace).roundToInt() }
+        for (bars in (LENGTHS + own).distinct()) {
+            if (bars !in 4..limits.longest) continue
             val span = (bars * limits.pace).roundToInt()
             for (o in limits.outFrom..limits.outEnd - bars) {
                 // si comincia a gruppi di 4 battute contate da dove il brano cambia parte, o contandole all'indietro dalla sua fine
@@ -65,13 +70,15 @@ internal object MixScout {
                         for (p in out.parts) add(p.from - o)
                         for (p in into.parts) add(((p.from - i) / limits.pace).roundToInt())
                     }
+                    // se canta fino all'ultimo, abbassarlo lì taglia la frase: meglio lasciarlo finire
+                    val singing = o + bars == close && (o + bars - 2 until o + bars).any { (out.bars.getOrNull(it)?.vocal ?: 0.0) > 0.5 }
                     for (swap in swaps) {
                         if (swap < bars / 4 || swap > bars * 7 / 8 || swap < 2) continue
-                        found += Spot(o, i, bars, swap, false, fixed + swapValue(out, into, o, i, swap, limits.pace) - heard(out, into, o, i, bars, swap, false, limits.pace))
+                        found += Spot(o, i, bars, swap, false, fixed + swapValue(out, into, o, i, swap, limits.pace) - (if (singing) TOGETHER else 0.0) - heard(out, into, o, i, bars, swap, false, limits.pace))
                     }
-                    if (limits.allowDrop && bars >= 8 && o + bars < limits.outEnd + 1 && lands(into, i + span)) {
+                    if (limits.allowDrop && (bars >= 8 || bars >= SHORTEST_DROP && o + bars == close) && o + bars < limits.outEnd + 1 && lands(into, i + span)) {
                         // meglio di tutto se parte dove il vecchio finisce; con poche battute sotto vale solo lì, e non due volte di fila
-                        val value = if (limits.droppedBefore || bars < 16 && o + bars != close) 0.0 else DROP_VALUE
+                        val value = if (limits.droppedBefore || bars < 16 && o + bars != close || !firstFull(into, i + span)) 0.0 else DROP_VALUE
                         // aspettare il drop mentre il vecchio sta già svanendo fa un buco
                         val fading = TAIL_BAR * 2 * (o + bars - close).coerceAtLeast(0)
                         found += Spot(o, i, bars, bars, true, fixed + value - fading - heard(out, into, o, i, bars, bars, true, limits.pace))
@@ -136,17 +143,25 @@ internal object MixScout {
         if (o + bars > close) value -= TAIL_BAR * (o + bars - close)
         val cut = out.partAt(o + bars)
         if (!closes && cut != null && cut.to - (o + bars) in 1..SCRAP && out.bars[o + bars].density > 0.6) value -= CUT_SHORT
-        // se il vecchio finisce proprio dove il nuovo cambia parte, le frasi sono già in fila
-        if (closes && (into.partStarting(i + span)?.change ?: 0.0) >= CLEAR_CHANGE) return value
+        // finale del vecchio e break (o drop) del nuovo insieme: è il punto giusto, e le frasi sono già in fila
+        val opens = opensBreak(into, i + span)
+        if (closes && (opens || (into.partStarting(i + span)?.change ?: 0.0) >= CLEAR_CHANGE)) {
+            // il primo drop o il primo break: se un break è già passato sotto all'altro, del nuovo si è persa la parte migliore
+            val first = if (opens) into.parts.none { it.kind == PartKind.BREAK && it.from > i && it.from < i + span } else firstFull(into, i + span)
+            return value + if (first) TOGETHER else 0.0
+        }
         val slip = (o - outAnchor) - (i - intoAnchor)
         if (slip.mod(8) != 0) value -= OFF_PHRASE else if (slip.mod(16) != 0) value -= 0.4
         if ((o - outAnchor).mod(8) != 0) value -= 1.0
         return value
     }
 
-    /** La battuta in cui chi esce ha finito davvero: dove comincia la coda che sfuma, o l'ultima se finisce netto. */
-    private fun closing(out: TrackMap, outEnd: Int): Int =
-        out.parts.lastOrNull { it.from < outEnd }?.takeIf { it.rise < 0 && it.change >= CLEAR_CHANGE && outEnd - it.from <= LONGEST_TAIL }?.from ?: outEnd
+    /** La battuta in cui chi esce ha finito davvero: dove comincia il finale, se è corto, o l'ultima se finisce netto. */
+    private fun closing(out: TrackMap, outEnd: Int): Int {
+        val heard = out.parts.filter { it.from < outEnd }
+        val last = heard.takeLastWhile { it.kind == PartKind.OUTRO }.firstOrNull() ?: return outEnd
+        return if (last.from > 0 && outEnd - last.from <= LONGEST_TAIL) last.from else outEnd
+    }
 
     /**
      * A che punto è chi entra quando resta solo, alla battuta [at]. Bene se lì comincia una parte: il drop, o il break
@@ -154,7 +169,7 @@ internal object MixScout {
      */
     private fun landing(into: TrackMap, at: Int): Double {
         val here = into.partAt(at) ?: return 0.0
-        if (opensBreak(into, at)) return BREAK_VALUE * here.change
+        if (opensBreak(into, at)) return BREAK_VALUE * here.change.coerceAtLeast(0.6)
         val fresh = if (here.from == at) here.change else 0.0
         val value = (if (here.rise > 0) 2.5 else 1.0) * fresh
         val middle = when (here.kind) {
@@ -165,9 +180,11 @@ internal object MixScout {
         return value - middle * (1 - fresh / CLEAR_CHANGE).coerceAtLeast(0.0)
     }
 
-    /** Alla battuta [at] se ne va la cassa che c'era fino a lì. */
-    private fun opensBreak(map: TrackMap, at: Int): Boolean =
-        map.partStarting(at)?.let { it.rise < 0 && !map.bars[at].hasKick } == true && at >= 4 && map.bars.subList(at - 4, at - 1).all { it.hasKick }
+    /** Alla battuta [at] comincia il break, dopo un pezzo con la cassa. */
+    private fun opensBreak(map: TrackMap, at: Int): Boolean {
+        val part = map.partStarting(at) ?: return false
+        return (part.kind == PartKind.BREAK || part.kind == PartKind.BUILD) && part.rise < 0 && at >= 4 && map.bars.subList(at - 4, at - 1).all { it.hasKick }
+    }
 
     /** I bassi passano bene dove chi entra si riempie o chi esce si svuota, e solo se chi entra ce li ha. */
     private fun swapValue(out: TrackMap, into: TrackMap, o: Int, i: Int, swap: Int, pace: Double): Double {
@@ -178,6 +195,10 @@ internal object MixScout {
         if (swap.mod(8) != 0) value -= 0.7
         return value
     }
+
+    /** Alla battuta [at] chi entra si riempie per la prima volta: prima c'era solo l'intro. */
+    private fun firstFull(into: TrackMap, at: Int): Boolean =
+        into.parts.none { it.from < at && (it.kind == PartKind.DROP || it.kind == PartKind.GROOVE) }
 
     /** Alla battuta [at] chi entra esplode: prima meno, dopo pieno con la cassa. */
     private fun lands(into: TrackMap, at: Int): Boolean {
@@ -278,7 +299,10 @@ internal object MixScout {
     private const val SCRAP = 3
     private const val CUT_SHORT = 2.0
     private const val TAIL_BAR = 0.5
+    private const val TOGETHER = 2.5
+    /** Con un'intro più corta non c'è il tempo di far entrare il nuovo: meglio arrivare fino al suo break. */
+    private const val SHORTEST_DROP = 7
     /** Una coda più lunga è un finale su cui si può mixare. */
-    private const val LONGEST_TAIL = 5
+    private const val LONGEST_TAIL = 12
     private const val LN2 = 0.6931471805599453
 }

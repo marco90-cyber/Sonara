@@ -222,4 +222,35 @@ class MixScoutTest {
             assertTrue("$left chi entra $into", abs(into - 24) < 0.1 || abs(into - 8) < 0.1)
         }
     }
+
+    /** Il nuovo parte subito pieno: il suo break comincia insieme al finale del vecchio, che duri 2 battute o 9. */
+    @Test
+    fun shortFinale_meetsTheBreak() {
+        val into = song(listOf(20 to "KHBPL", 16 to "BPL", 32 to "KHBPL", 8 to "PL", 24 to "KHBPL"))
+        for (finale in listOf(2 to "P", 4 to "HPL", 8 to "PL", 8 to "KH", 9 to "HBPL")) {
+            val (out, at) = leftAlone(plan(song(shortIntro.dropLast(1) + finale), into))
+            assertEquals("$finale chi esce", 120.0, out, 0.1)
+            assertEquals("$finale chi entra", 20.0, at, 0.1)
+        }
+    }
+
+    /** Un'intro di 7 battute, o di 11: il drop parte comunque dove comincia il finale dell'altro. */
+    @Test
+    fun oddIntro_stillLandsOnTheFinale() {
+        for (intro in listOf(7, 11)) {
+            val plan = plan(song(shortIntro), song(listOf(intro to "P") + shortIntro.drop(1)))
+            val (out, at) = leftAlone(plan)
+            assertEquals("$intro: $plan", 120.0, out, 0.1)
+            assertEquals("$intro: $plan", intro.toDouble(), at, 0.1)
+        }
+    }
+
+    /** Finale lungo col ritmo: ci si mixa sopra, e il break del nuovo arriva quando il vecchio è finito del tutto. */
+    @Test
+    fun longFinale_isMixedOver() {
+        val out = song(shortIntro.dropLast(1) + (15 to "KHB") + (4 to "HP"))
+        val (end, at) = leftAlone(plan(out, song(listOf(4 to "P", 12 to "KHBPL", 8 to "HPL", 32 to "KHBPL", 16 to "PL", 16 to "KHBPL"))))
+        assertEquals("chi esce", 139.0, end, 1.0)
+        assertEquals("chi entra", 16.0, at, 0.1)
+    }
 }
