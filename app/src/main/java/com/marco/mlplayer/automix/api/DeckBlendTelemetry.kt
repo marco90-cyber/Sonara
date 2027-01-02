@@ -31,8 +31,6 @@ enum class MixMove(val label: String) {
     BLEND("Miscela a tempo"),
     DROP("Cambio sul drop"),
     FILTER("Uscita col filtro"),
-    CUT("Stacco a tempo"),
-    ECHO("Uscita con l'eco"),
     BRAKE("Freno"),
     SONG("Passaggio morbido"),
     ENDING("Dopo il finale"),
@@ -56,7 +54,7 @@ enum class MixShape {
     TAKEOVER,
     /** Canzoni non a tempo: il nuovo sta sotto finché il vecchio non ha finito, poi è pieno e l'altro sfuma. */
     UNDER,
-    /** Quello in entrata tace fino allo stacco, poi parte a pieno volume. */
+    /** Dopo il freno: quello in entrata parte subito a pieno volume. */
     CUT,
 }
 

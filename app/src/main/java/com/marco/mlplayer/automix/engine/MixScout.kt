@@ -23,7 +23,7 @@ import kotlin.math.sqrt
 internal object MixScout {
     /**
      * [out] e [into]: battute (delle rispettive mappe) dove comincia il passaggio, [bars] quanto dura, [swap] dopo quante
-     * passano i bassi. [drop]: chi esce sparisce sul colpo alla fine. [bars] = 0: nessuna sovrapposizione, solo lo stacco.
+     * passano i bassi. [drop]: chi esce sparisce sul colpo alla fine. [bars] = 0: nessuna sovrapposizione, solo il cambio.
      */
     class Spot(val out: Int, val into: Int, val bars: Int, val swap: Int, val drop: Boolean, val score: Double)
 
@@ -99,7 +99,7 @@ internal object MixScout {
             val part = out.partStarting(o)
             // meglio alla fine di una parte piena, e mai con una frase a metà
             val singing = o > 0 && o < out.bars.size && out.bars[o - 1].vocal > 0.6 && out.bars[o].vocal > 0.6
-            // l'eco di un pezzo già quasi muto non si sente
+            // il freno su un pezzo già quasi muto non si sente
             val faint = if (o > 0) 3 * (0.6 - out.bars[o - 1].density).coerceAtLeast(0.0) else 0.0
             -faint + (part?.let { 3 * it.change } ?: 0.0) + (if ((o - outAnchor).mod(8) == 0) 1.0 else 0.0) - outLoss[o] - (if (singing) 3.0 else 0.0)
         } ?: return null
@@ -214,7 +214,7 @@ internal object MixScout {
         val pace = limits.pace
         val tunes = if (limits.songs) 2.0 else 0.8
         val shape = if (drop) MixShape.TAKEOVER else MixShape.BASS_SWAP
-        // il cambio sul drop dura una battuta in più: la coda dell'eco
+        // il cambio sul drop dura una battuta in più, in cui chi esce sfuma
         val length = if (drop) bars + 1 else bars
         val pivot = (if (drop) bars else swap).toFloat() / length
         val before = o - AROUND

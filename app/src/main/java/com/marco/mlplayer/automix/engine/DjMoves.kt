@@ -12,109 +12,31 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /**
- * Modalità DJ: i passaggi corti, per quando i due brani non possono stare insieme a lungo. Il brano che esce si chiude
- * da solo con un effetto a tempo e quello nuovo parte pulito:
- * - stacco a tempo: il nuovo canta subito o non ha un'intro su cui miscelare;
- * - eco: BPM troppo lontani o non riconosciuti;
- * - se il nuovo parte forte eco e freno si danno il cambio, così non è sempre uguale.
+ * Modalità DJ: il freno. Con la musica da ballo e i BPM troppo lontani, se il nuovo parte forte, ogni tanto il disco si
+ * ferma e si riparte. Mai due volte di fila: tra uno e l'altro i brani finiscono e cominciano ([SongMix]).
  */
 internal object DjMoves {
-    /** Il passaggio da usare al posto di [mix] (o della dissolvenza), o null se va bene quello. */
-    fun instead(mix: MixPlan?, input: PlanInput, outEnd: Long, inStart: Long): MixPlan? {
+    fun brake(input: PlanInput, outEnd: Long, inStart: Long): MixPlan? {
+        if (input.lastMove != MixMove.SONG || input.userSpeed != 1f || input.userPitch != 1f) return null
         val outro = input.outgoingSignature?.outro ?: return null
+        val intro = input.incomingSignature?.intro ?: return null
         val outGrid = outro.grid?.takeIf { it.confidence >= TransitionPlanner.MIN_BEAT_CONFIDENCE } ?: return null
-        if (input.userSpeed != 1f || input.userPitch != 1f) return null
-        val intro = input.incomingSignature?.intro
-        val inGrid = intro?.grid?.takeIf { it.confidence >= TransitionPlanner.MIN_BEAT_CONFIDENCE }
-        val ratio = inGrid?.let { TransitionPlanner.tempoRatio(outGrid, it, TransitionPlanner.DJ_MAX_TEMPO_STRETCH) }
-        // con le parti dei brani la scelta tra miscela e stacco è già stata fatta
-        val mapped = Maps.out(input) != null
-        if (mix != null && mapped && Maps.into(input) != null) return null
-        if (mix != null) {
-            // una miscela corta va bene se c'è un'intro; se il brano nuovo parte subito in quarta suona meglio lo stacco
-            val short = (mix.bars ?: 0) <= SHORT_BARS
-            if (!short || mix.move == MixMove.DROP || input.lastMove == MixMove.CUT || !startsAtOnce(input, intro, inGrid, inStart)) return null
-        }
-        if (inGrid != null && ratio != null && intro != null) {
-            return cut(input, outro, intro, outGrid, inGrid, outEnd, inStart, if (mapped) "insieme si pestano" else "il nuovo brano parte subito")
-        }
-        val reason = when {
-            intro == null -> "analisi del nuovo brano non riuscita"
-            inGrid == null -> "BPM del nuovo brano non riconosciuti"
-            else -> "BPM troppo diversi: ${outGrid.bpm.roundToLong()} e ${inGrid.bpm.roundToLong()}"
-        }
-        // il freno promette un colpo: ci vuole un brano che entri davvero con la cassa
+        val inGrid = intro.grid?.takeIf { it.confidence >= TransitionPlanner.MIN_BEAT_CONFIDENCE }
+        if (inGrid != null && TransitionPlanner.tempoRatio(outGrid, inGrid, TransitionPlanner.DJ_MAX_TEMPO_STRETCH) != null) return null
+        // promette un colpo: ci vuole un brano che entri davvero con la cassa
         val strong = Maps.into(input)?.let { map ->
-            spot(input, outEnd, inStart, 2)?.bar?.let { at -> map.bars.subList(at, minOf(at + 4, map.bars.size)).all { it.hasKick && it.density > 0.6 } }
-        } ?: (intro?.intro == IntroStyle.COLD)
-        return when {
-            strong && input.lastMove == MixMove.ECHO -> brake(input, outro, outGrid, inGrid, outEnd, inStart, reason)
-            else -> echo(input, outro, outGrid, inGrid, outEnd, inStart, reason)
-        }
-    }
-
-    /** Il brano nuovo canta o è a pieno volume entro le prime 8 battute. */
-    private fun startsAtOnce(input: PlanInput, intro: WindowAnalysis?, grid: BeatGrid?, inStart: Long): Boolean {
-        intro ?: return false
-        val until = inStart + ((grid?.barMs ?: 2_000.0) * SHORT_BARS).toLong()
-        return input.incomingSignature?.hasVocalsBetween(inStart, until) == true || intro.intro == IntroStyle.COLD
-    }
-
-    /** Il vecchio suona pulito fino alla fine di una sua parte; lì il nuovo parte sul primo battito, a tempo. */
-    private fun cut(
-        input: PlanInput, outro: WindowAnalysis, intro: WindowAnalysis, outGrid: BeatGrid, inGrid: BeatGrid,
-        outEnd: Long, inStart: Long, reason: String,
-    ): MixPlan? {
-        val tail = FxPlan.Kind.TAIL.beats * outGrid.beatMs
-        val spot = spot(input, outEnd, inStart, 1, LEAD_BARS)
-        val cut = spot?.out ?: exit(input, outro, outGrid, minOf(outEnd.toDouble(), input.outgoingDurationMs - tail), (LEAD_BARS + 1) * outGrid.barMs) ?: return null
-        val first = inGrid.downbeatAtOrAfter(inStart.toDouble())
-        val entry = spot?.into ?: lights(intro, inGrid, first) ?: first
-        // il nuovo brano gira già, muto e alla sua velocità, per arrivare giusto sullo stacco: quanto lo permette il suo inizio
-        val lead = minOf(LEAD_BARS * outGrid.barMs, entry)
-        return MixPlan(
-            cueOutMs = (cut - lead).roundToLong(),
-            cueInMs = (entry - lead).roundToLong().coerceAtLeast(0L),
-            overlapMs = (lead + tail).roundToLong(),
-            shape = MixShape.CUT,
-            style = TransitionStyle.HARMONIC_BEATMIX,
-            beatLocked = true,
-            bpm = outGrid.bpm,
-            outGrid = outGrid,
-            inGrid = inGrid,
-            bars = 1,
-            move = MixMove.CUT,
-            pivot = (lead / (lead + tail)).toFloat(),
-            fx = FxPlan(FxPlan.Kind.TAIL, cut, outGrid.beatMs),
-            why = "$reason: il nuovo parte a tempo dove il vecchio finisce una parte${spot.why()}",
-        )
-    }
-
-    private fun echo(
-        input: PlanInput, outro: WindowAnalysis, outGrid: BeatGrid, inGrid: BeatGrid?, outEnd: Long, inStart: Long, reason: String,
-    ): MixPlan? {
-        val tail = FxPlan.Kind.ECHO.beats * outGrid.beatMs
-        val spot = spot(input, outEnd, inStart, 2)
-        val cut = spot?.out ?: exit(input, outro, outGrid, minOf(outEnd.toDouble(), input.outgoingDurationMs - tail), outGrid.barMs) ?: return null
-        return MixPlan(
-            cueOutMs = cut.roundToLong(),
-            cueInMs = spot?.into?.roundToLong() ?: entry(input.incomingSignature?.intro, inGrid, inStart),
-            overlapMs = tail.roundToLong(),
-            shape = MixShape.CUT,
-            style = TransitionStyle.PERCEPTUAL_FADE,
-            bpm = outGrid.bpm,
-            move = MixMove.ECHO,
-            pivot = 0f,
-            fx = FxPlan(FxPlan.Kind.ECHO, cut, outGrid.beatMs),
-            why = "$reason: si esce con l'eco${spot.why()}",
-        )
+            spot(input, outEnd, inStart)?.bar?.let { at -> map.bars.subList(at, minOf(at + 4, map.bars.size)).all { it.hasKick && it.density > 0.6 } }
+        } ?: (intro.intro == IntroStyle.COLD)
+        if (!strong) return null
+        val reason = if (inGrid == null) "BPM del nuovo brano non riconosciuti" else "BPM troppo diversi: ${outGrid.bpm.roundToLong()} e ${inGrid.bpm.roundToLong()}"
+        return brake(input, outro, outGrid, inGrid, outEnd, inStart, reason)
     }
 
     private fun brake(
         input: PlanInput, outro: WindowAnalysis, outGrid: BeatGrid, inGrid: BeatGrid?, outEnd: Long, inStart: Long, reason: String,
     ): MixPlan? {
         val length = FxPlan.Kind.BRAKE.beats * outGrid.beatMs
-        val spot = spot(input, outEnd, inStart, 2)
+        val spot = spot(input, outEnd, inStart)
         val cut = spot?.out ?: exit(input, outro, outGrid, minOf(outEnd.toDouble(), input.outgoingDurationMs - length - AFTER_BRAKE_MS), outGrid.barMs) ?: return null
         return MixPlan(
             cueOutMs = (cut + length).roundToLong(),
@@ -135,13 +57,11 @@ internal object DjMoves {
 
     private fun Points?.why(): String = this?.text?.ifEmpty { null }?.let { "; $it" } ?: ""
 
-    private fun spot(input: PlanInput, outEnd: Long, inStart: Long, tail: Int, leadBars: Int = 0): Points? {
+    private fun spot(input: PlanInput, outEnd: Long, inStart: Long): Points? {
         val out = Maps.out(input) ?: return null
         val into = Maps.into(input)
-        // nello stacco il nuovo gira già, muto, qualche battuta prima
-        val lead = if (input.fromMs > 0) (leadBars * out.barMs).toLong() else 0L
-        val limits = Maps(out, into ?: out).limits(if (lead > 0) input.copy(fromMs = input.fromMs + lead) else input, outEnd, inStart, 1.0)
-        val spot = MixScout.cut(out, into, limits, tail) ?: return null
+        val limits = Maps(out, into ?: out).limits(input, outEnd, inStart, 1.0)
+        val spot = MixScout.cut(out, into, limits, 2) ?: return null
         val text = if (into != null) MixScout.explain(out, into, spot, 1.0) else ""
         return Points(out.hitAt(spot.out), into?.hitAt(spot.into)?.coerceAtLeast(0.0), if (into != null) spot.into else null, text)
     }
@@ -179,8 +99,6 @@ internal object DjMoves {
             }
     }
 
-    private const val SHORT_BARS = 8
-    private const val LEAD_BARS = 2
     private const val SEARCH_BARS = 16
     private const val MAX_SKIP_BARS = 16
     private const val AFTER_BRAKE_MS = 1_000L

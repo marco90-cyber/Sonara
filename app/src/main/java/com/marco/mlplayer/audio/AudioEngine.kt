@@ -188,6 +188,12 @@ class AudioEngine(
                     .setEnableFloatOutput(true)
                     // con l'uscita float il cambio di tempo di AutoMix passa dall'AudioTrack
                     .setEnableAudioTrackPlaybackParams(true)
+                    // con quel cambio di tempo Media3 terrebbe pronti 2 secondi di suono (fino a 8x): equalizzatore e
+                    // AutoMix si sentirebbero in ritardo. Mezzo secondo basta e avanza.
+                    .setAudioTrackBufferSizeProvider { min, encoding, mode, frame, rate, bitrate, speed ->
+                        DefaultAudioSink.AudioTrackBufferSizeProvider.DEFAULT
+                            .getBufferSizeInBytes(min, encoding, mode, frame, rate, bitrate, minOf(speed, MOST_SPEED))
+                    }
                     .build()
                 // Il DSP gira prima del sink: il sink di Media3 salta i processori per il PCM 24/32 bit.
                 return ProcessingAudioSink(inner, processor, outputMonitor, outputs, { settings.adaptiveOutput }) { settings.autoMix }
@@ -1068,5 +1074,6 @@ class AudioEngine(
     private companion object {
         /** Il brano successivo si carica quasi subito. */
         const val ARM_AFTER_MS = 3_000L
+        private const val MOST_SPEED = 2.0
     }
 }

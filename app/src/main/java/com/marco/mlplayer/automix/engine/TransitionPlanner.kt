@@ -115,7 +115,7 @@ data class PlanInput(
     val settings: AutoMixSettings,
     val userSpeed: Float,
     val userPitch: Float,
-    /** Eco e freno si possono usare: accesi, e l'audio passa dagli effetti di Sonara. */
+    /** Il freno si può usare: acceso, e l'audio passa dagli effetti di Sonara. */
     val effects: Boolean = false,
     /** Il passaggio di prima, per non ripetere sempre lo stesso effetto. */
     val lastMove: MixMove? = null,
@@ -162,15 +162,13 @@ object TransitionPlanner {
             ?: input.outgoingDurationMs
         val inStart = intro?.audibleStartMs?.coerceIn(0L, MAX_INTRO_TRIM_MS) ?: 0L
         val mix = beatmix(input, outro, intro, outEnd, inStart)
-        // eco e freno sono per la musica da ballo: una canzone finisce, e l'altra comincia
         val dance = input.settings.djMode && isDance(input)
-        val song = if (mix == null && !dance) SongMix.plan(input, outEnd, inStart) else null
-        if (song != null) return song
-        val plan = (if (dance && input.effects) DjMoves.instead(mix, input, outEnd, inStart) else null)
-            ?: mix
-            // spostandosi negli ultimi secondi non c'è più posto per altro: il nuovo parte quando il vecchio finisce
-            ?: (if (input.fromMs > 0) SongMix.plan(input, outEnd, inStart) else null)
-            ?: fade(input, outro, intro, outEnd, inStart)
+        if (mix == null) {
+            // a tempo non si può: un brano finisce e l'altro comincia (il freno solo ogni tanto, con la musica da ballo)
+            (if (dance && input.effects) DjMoves.brake(input, outEnd, inStart) else null)?.let { return it }
+            SongMix.plan(input, outEnd, inStart)?.let { return it }
+        }
+        val plan = mix ?: fade(input, outro, intro, outEnd, inStart)
         // le canzoni restano pulite: niente filtri, tranne la rincorsa prima del drop
         if (!input.settings.djMode || !dance && plan.move != MixMove.DROP || plan.overlapMs < MIN_FILTER_MS || plan.shape == MixShape.CUT) return plan
         // Il filtro vale anche per i passaggi non a tempo. Chi chiude da solo (finale secco) non si tocca.
@@ -287,7 +285,7 @@ object TransitionPlanner {
         )
     }
 
-    /** Con le parti dei due brani: il passaggio migliore tra quelli immaginati da [MixScout], o null se è meglio uno stacco. */
+    /** Con le parti dei due brani: il passaggio migliore tra quelli immaginati da [MixScout], o null se insieme stanno male. */
     private fun scouted(
         input: PlanInput, maps: Maps, longest: Int, outGrid: BeatGrid, inGrid: BeatGrid, ratio: Float, keys: Pair<CamelotKey, CamelotKey>?, dissonant: Boolean,
         outEnd: Long, inStart: Long,
@@ -322,8 +320,8 @@ object TransitionPlanner {
         ratio: Float, keys: Pair<CamelotKey, CamelotKey>?, dissonant: Boolean, shape: MixShape,
     ): MixPlan {
         val rise = riseIn(intro, chosen, ratio)
-        // il drop alla fine: chi esce sparisce in un colpo e lascia solo la coda dell'eco
-        val drop = rise != null && rise.at > 0.97 && rise.full && input.effects && tailFits(chosen, input)
+        // il drop alla fine: chi esce lascia il posto e sfuma in una battuta
+        val drop = rise != null && rise.at > 0.97 && rise.full && tailFits(chosen, input)
         // se il brano nuovo si riempie a metà strada i bassi passano lì, se no a metà passaggio
         val middle = rise != null && rise.at in 0.35..0.85
         val bar = if (drop) chosen.bars.toDouble() else if (middle) Math.round(rise!!.at * chosen.bars).toDouble() else chosen.bars / 2.0
@@ -364,13 +362,12 @@ object TransitionPlanner {
             inGrid = inGrid,
             bars = chosen.bars,
             pivot = ((turn - chosen.cueOut) / overlap).toFloat(),
-            fx = if (drop) FxPlan(FxPlan.Kind.TAIL, turn, outGrid.beatMs) else null,
             move = if (drop) MixMove.DROP else if (dissonant && input.settings.djMode) MixMove.FILTER else MixMove.BLEND,
             why = why,
         )
     }
 
-    /** Dopo il passaggio resta una battuta per la coda dell'eco. */
+    /** Dopo il drop resta una battuta in cui chi esce sfuma. */
     private fun tailFits(candidate: Candidate, input: PlanInput): Boolean =
         candidate.cueOut + candidate.overlap * (1 + 1.0 / candidate.bars) <= input.outgoingDurationMs
 
@@ -434,11 +431,7 @@ object TransitionPlanner {
         val riseValue = when {
             inside == null || inside.at > 0.97 && !inside.full -> 0.0
             // il cambio sul drop è il più d'effetto, ma non due volte di fila
-            inside.at > 0.97 -> when {
-                !input.effects -> 0.0
-                !tailFits(candidate, input) || input.lastMove == MixMove.DROP -> -DROP_BONUS
-                else -> DROP_BONUS
-            }
+            inside.at > 0.97 -> if (!tailFits(candidate, input) || input.lastMove == MixMove.DROP) -DROP_BONUS else DROP_BONUS
             // il brano nuovo è già pieno mentre l'altro ha ancora i bassi: si pestano
             inside.at < 0.35 -> -EARLY_RISE_COST
             inside.at <= 0.85 -> inside.db.coerceAtMost(PHRASE_SCORE_CAP) * 0.6

@@ -28,7 +28,7 @@ internal class Maps(val out: TrackMap, val into: TrackMap) {
             mostSkip = if (dj) DJ_SKIP_BARS else PLAIN_SKIP_BARS,
             pace = pace,
             songs = dj && !TransitionPlanner.isDance(input),
-            allowDrop = input.effects,
+            allowDrop = input.settings.djMode,
             droppedBefore = input.lastMove == MixMove.DROP,
         )
     }

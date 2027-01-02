@@ -13,7 +13,7 @@ import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Gli effetti dei passaggi, sull'audio del deck che esce. */
+/** Il freno dei passaggi, sull'audio del deck che esce. */
 class DeckFxTest {
     private val rate = 48_000
     private val beatMs = 500.0
@@ -58,24 +58,8 @@ class DeckFxTest {
     fun withoutAPlan_theSoundIsUntouched() {
         assertArrayEquals(song, play(null), 0f)
         // e prima dell'effetto il brano è identico
-        val out = play(FxPlan(FxPlan.Kind.ECHO, 2_000.0, beatMs))
+        val out = play(FxPlan(FxPlan.Kind.BRAKE, 2_000.0, beatMs))
         for (i in 0 until 4 * beat * 2 - 8) assertEquals(song[i], out[i], 0f)
-    }
-
-    @Test
-    fun echo_repeatsTheLastBeatAndDies() {
-        val out = play(FxPlan(FxPlan.Kind.ECHO, 2_000.0, beatMs))
-        // la prima ripetizione è il quarto battito, non il quinto
-        var same = 0.0
-        var other = 0.0
-        for (i in 600 until 6_000) {
-            same += out[(4 * beat + i) * 2].toDouble() * song[(3 * beat + i) * 2]
-            other += abs(out[(4 * beat + i) * 2].toDouble() * song[(4 * beat + i) * 2])
-        }
-        assertTrue("$same $other", same > 0 && same > other)
-        val levels = (0 until 8).map { level(out, 4.0 + it, 1.0) }
-        for (k in 1 until 8) assertTrue("$levels", levels[k] < levels[k - 1])
-        assertEquals(0.0, level(out, 12.1, 3.0), 1e-4)
     }
 
     @Test
@@ -94,7 +78,7 @@ class DeckFxTest {
 
     /** Niente schiocchi: il passo tra un campione e l'altro non supera quello del brano. */
     @Test
-    fun repeats_doNotClick() {
+    fun brake_doesNotClick() {
         val tone = FloatArray(rate * 8 * 2) { i -> (0.5 * sin(2 * PI * 97 * (i / 2) / rate)).toFloat() }
         for (kind in FxPlan.Kind.entries) {
             val out = play(FxPlan(kind, 2_000.0, beatMs), input = tone)
@@ -104,11 +88,10 @@ class DeckFxTest {
         }
     }
 
-    /** Un salto poco prima dell'effetto: non c'è un battito intero da ripetere, il brano sfuma lo stesso. */
+    /** Un salto poco prima del freno: c'è poco audio in memoria, ma alla fine il brano tace lo stesso. */
     @Test
-    fun afterASeek_itStillFadesOut() {
-        val out = play(FxPlan(FxPlan.Kind.ECHO, 2_000.0, beatMs), from = 4 * beat - 2_000)
-        assertTrue(level(out, 5.0, 1.0) > level(out, 9.0, 1.0))
-        assertEquals(0.0, level(out, 12.1, 3.0), 1e-6)
+    fun afterASeek_itStillStops() {
+        val out = play(FxPlan(FxPlan.Kind.BRAKE, 2_000.0, beatMs), from = 4 * beat - 2_000)
+        assertEquals(0.0, level(out, 8.05, 3.0), 1e-6)
     }
 }

@@ -66,7 +66,7 @@ fun AppEnv.playbackScreen(): MenuScreen = MenuScreen("Riproduzione") {
         ) { settings.autoMixDj = it } else null,
         if (settings.autoMix && settings.autoMixDj) toggleItem(
             "Effetti nei passaggi", settings.autoMixFx,
-            sub = "Eco, freno e stacco a tempo quando i due brani non si possono sovrapporre a lungo · spento, si usano solo miscela, filtro e dissolvenza"
+            sub = "Il freno: con la musica da ballo e BPM lontani ogni tanto il disco si ferma e si riparte · spento, un brano finisce e l'altro comincia"
         ) { settings.autoMixFx = it } else null,
         if (settings.autoMix) MenuItem(
             "Durata del passaggio",

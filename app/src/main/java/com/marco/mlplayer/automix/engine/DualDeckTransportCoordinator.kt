@@ -318,7 +318,7 @@ class DualDeckTransportCoordinator(
     }
 
     /**
-     * Passa l'effetto al deck che esce qualche secondo prima (deve sentire il battito da ripetere), spostato di quanto
+     * Passa l'effetto al deck che esce qualche secondo prima (deve avere in memoria l'audio da rallentare), spostato di quanto
      * il suono vero è avanti o indietro rispetto alla posizione dichiarata. Se il brano dopo non è pronto non si fa:
      * finito l'effetto resterebbe il silenzio.
      */
@@ -357,22 +357,19 @@ class DualDeckTransportCoordinator(
         armedTaps?.run { fx.clear(); eq.restore() }
     }
 
-    /** Lo stesso passaggio senza effetti: quello che esce si abbassa col volume. */
-    private fun MixPlan.plain(): MixPlan = when (move) {
-        MixMove.DROP -> copy(shape = MixShape.BASS_SWAP, fx = null, move = MixMove.BLEND, why = null)
-        else -> copy(
-            cueOutMs = (endOutMs - PLAIN_FADE_MS).coerceAtLeast(0L), overlapMs = PLAIN_FADE_MS, shape = MixShape.EQUAL_POWER,
-            style = TransitionStyle.PERCEPTUAL_FADE, beatLocked = false, tempoRatio = 1f, pivot = 0.5f, bars = null,
-            outFilter = null, inFilter = null, fx = null, move = MixMove.FADE, why = null,
-        )
-    }
+    /** Lo stesso passaggio senza freno: quello che esce si abbassa col volume. */
+    private fun MixPlan.plain(): MixPlan = copy(
+        cueOutMs = (endOutMs - PLAIN_FADE_MS).coerceAtLeast(0L), overlapMs = PLAIN_FADE_MS, shape = MixShape.EQUAL_POWER,
+        style = TransitionStyle.PERCEPTUAL_FADE, beatLocked = false, tempoRatio = 1f, pivot = 0.5f, bars = null,
+        outFilter = null, inFilter = null, fx = null, move = MixMove.FADE, why = null,
+    )
 
     /**
      * Sonara: arrivati in ritardo ma con almeno 4 battute davanti, si resta a
      * tempo partendo dalla prossima battuta invece di ripiegare sulla dissolvenza.
      */
     private fun shorterBeatmix(plan: MixPlan, positionMs: Long): MixPlan? {
-        // lo stacco non si accorcia: è già corto
+        // dopo il freno non c'è niente da accorciare
         val grid = plan.outGrid?.takeIf { plan.beatLocked && plan.shape != MixShape.CUT } ?: return null
         val cueOut = grid.downbeatAtOrAfter(positionMs + LATE_LEAD_MS.toDouble())
         val bars = ((plan.endOutMs - cueOut) / grid.barMs + 0.05).toInt()
@@ -436,7 +433,7 @@ class DualDeckTransportCoordinator(
         val userParameters = outgoing.playbackParameters.settled()
         val outSink = deckSink?.invoke(outgoing)
         val inSink = deckSink?.invoke(incoming)
-        // con l'eco il brano nuovo parte subito a pieno volume: partendo da zero si perderebbe il primo colpo
+        // se il nuovo parte subito a pieno volume non si comincia da zero: partendo da zero si perderebbe il primo colpo
         incoming.volume = if (plan.startsAtOnce) baseVolume else 0f
         if (abs(incoming.currentPosition - startIn) > CUE_TOLERANCE_MS) incoming.seekTo(startIn)
         incoming.playbackParameters = if (plan.beatLocked) PlaybackParameters(plan.tempoRatio, 1f) else userParameters
@@ -474,8 +471,9 @@ class DualDeckTransportCoordinator(
         }
         outSink?.level?.enabled = true
         inSink?.level?.enabled = true
-        outSink?.limiter?.enabled = true
-        inSink?.limiter?.enabled = true
+        val overlapUs = plan.overlapMs * 1000
+        outSink?.limiter?.ceiling = DeckCeiling(plan.cueOutMs * 1000, overlapUs, plan.shape, plan.pivot, baseVolume)
+        inSink?.limiter?.ceiling = DeckCeiling(plan.cueInMs * 1000, (overlapUs * plan.tempoRatio).toLong(), plan.shape, plan.pivot, baseVolume)
         incoming.play()
         val started = Session(
             outgoing, incoming, plan, userParameters,
@@ -520,31 +518,21 @@ class DualDeckTransportCoordinator(
             val progress = ((inPos - active.plan.cueInMs).toFloat() /
                 (active.plan.overlapMs * active.plan.tempoRatio)).coerceIn(0f, 1f)
             lock?.update(outgoing, incoming, progress)
-            // l'effetto del drop arriva a passaggio cominciato da un pezzo
-            val fx = active.plan.fx
-            if (fx != null && armedFx == null && active.outgoingTaps != null && fx.atMs - outgoing.currentPosition <= FX_LEAD_MS) {
-                armFx(active.outgoingTaps, fx, active.plan)
-            }
             val shape = active.plan.shape
-            // un giro prima, se no il primo colpo dopo lo stacco comincia tagliato
+            // un giro prima, se no il primo colpo dopo il freno comincia tagliato
             val ahead = if (shape == MixShape.CUT) CUT_AHEAD_MS / active.plan.overlapMs else 0f
             val (outCurve, curveIn) = MixCurve.gains(progress + ahead, shape, active.plan.pivot)
-            // chi esce lo chiude il suo effetto; se per qualche motivo non c'è, lo chiude il volume
-            val outGain = if (fx != null && armedFx == null && progress >= active.plan.pivot) 0f else outCurve
-            // allo stacco il brano nuovo deve esserci comunque
+            // chi esce lo ha già chiuso il freno; se per qualche motivo non c'è, lo chiude il volume
+            val outGain = if (active.plan.fx != null && armedFx == null && progress >= active.plan.pivot) 0f else outCurve
+            // dopo il freno il brano nuovo deve esserci comunque
             val inGain = curveIn * (if (shape == MixShape.CUT) 1f else lock?.audible() ?: 1f)
             val steady = shape == MixShape.CUT || shape == MixShape.TAKEOVER || shape == MixShape.UNDER
             val trim = if (steady) 1f else level.correction(progress, if (outgoingDone) 0f else outGain, inGain)
-            // Due brani moderni a 0 dBFS sommati superano il fondo scala e il mixer di Android taglia i picchi
-            // (bassi e batteria distorti): a metà passaggio si lascia spazio, come il margine di un mixer DJ.
-            val headroom = if (shape == MixShape.HOLD_OUTGOING || shape == MixShape.CUT) 1f
-                else 1f - HEADROOM_DIP * sin(progress * PI.toFloat())
+            active.outgoingTaps?.limiter?.ceiling?.trim = trim
+            active.incomingTaps?.limiter?.ceiling?.trim = trim
+            val headroom = MixCurve.headroom(progress, shape)
             outgoing.volume = if (outgoingDone) 0f else (outGain * trim * headroom * baseVolume).coerceAtMost(1f)
             incoming.volume = (inGain * trim * headroom * baseVolume).coerceAtMost(1f)
-            // il tetto di ogni deck lascia spazio alla somma: tetto x (vol. uscente + vol. entrante) <= 1
-            val ceiling = (1f / (outgoing.volume + incoming.volume).coerceAtLeast(1f)).coerceIn(0.4f, 1f)
-            active.outgoingTaps?.limiter?.ceiling = ceiling
-            active.incomingTaps?.limiter?.ceiling = ceiling
             _telemetry.update { it.copy(blendProgress = progress) }
             if (!active.handedOver && (progress >= MixCurve.handOverPoint(shape, active.plan.pivot) || outgoingDone)) {
                 handOver(active)
@@ -635,7 +623,7 @@ class DualDeckTransportCoordinator(
             taps.envelope.enabled = false
             taps.fx.clear()
             taps.level.enabled = false
-            taps.limiter.enabled = false
+            taps.limiter.ceiling = null
         }
     }
 
@@ -850,7 +838,7 @@ class DualDeckTransportCoordinator(
         fun audible(): Float = sync.audible(SystemClock.elapsedRealtime())
 
         fun update(outgoing: ExoPlayer, incoming: ExoPlayer, progress: Float) {
-            // dopo lo stacco chi usciva tace: non c'è più niente da seguire
+            // dopo il freno chi usciva tace: non c'è più niente da seguire
             if (progress >= if (plan.shape == MixShape.CUT) plan.pivot else RELEASE_PROGRESS) {
                 setSpeed(incoming, plan.tempoRatio)
                 return
@@ -925,8 +913,6 @@ class DualDeckTransportCoordinator(
         private const val DECIDE_BY_REMAINING_MS = 35_000L
         /** Beat-locked mixes start the silent incoming deck early to settle the lock. */
         private const val LOCK_LEAD_MS = 3_000L
-        /** Quanto si abbassa la somma dei due brani a metà passaggio (0,35 ≈ -3,7 dB). */
-        private const val HEADROOM_DIP = 0.15f
         private const val ANALYSIS_DELAY_MS = 500L
         private const val FINE_TICK_LEAD_MS = 3_000L
         private const val CUE_TOLERANCE_MS = 40L

@@ -113,16 +113,40 @@ class MixScoutTest {
         assertTrue("$plan", firstNew >= lastLine - 100)
     }
 
-    /** Tempi lontani: si stacca alla fine di una parte e si entra dove c'è la cassa. */
+    /** Tempi lontani, quando tocca al freno: si lascia alla fine di una parte e si entra dove c'è la cassa. */
     @Test
     fun farTempos_cutAtTheEndOfAPart() {
         val fast = song(listOf(16 to "P", 16 to "KHB", 24 to "KHBPL", 16 to "KH"), bpm = 158.0)
-        val plan = plan(song(club), fast)
-        assertEquals(MixMove.ECHO, plan.move)
+        assertEquals(MixMove.SONG, plan(song(club), fast).move)
+        val plan = plan(song(club), fast, last = MixMove.SONG)
+        assertEquals(MixMove.BRAKE, plan.move)
         val exit = barOf(plan.fx!!.atMs)
         assertTrue("esce a $exit", listOf(96.0, 104.0).any { abs(exit - it) < 0.1 })
         val entry = (plan.cueInMs - 300) / (240_000.0 / 158.0)
         assertEquals("entra a $entry", 16.0, entry, 0.1)
+    }
+
+    /**
+     * Da ballo e a BPM vicini, ma cantati tutti e due da cima a fondo: insieme si pestano. Niente tagli a metà ritornello
+     * e niente effetti: il vecchio arriva alla fine e il nuovo comincia dal suo inizio.
+     */
+    @Test
+    fun badBlend_letsTheOldSongFinish() {
+        fun sung(bpm: Double, vararg parts: Pair<Int, String>): Song {
+            val long = 240_000.0 / bpm
+            return song(parts.toList(), bpm, (0 until parts.sumOf { it.first } - 2 step 2).map { VocalSpan((300 + it * long).toLong(), (300 + (it + 1.8) * long).toLong()) })
+        }
+        val old = sung(134.0, 8 to "PL", 16 to "KHBPL", 8 to "PL", 16 to "KHBPL", 8 to "PL", 32 to "KHBPL", 2 to "P")
+        for (new in listOf(
+            sung(124.0, 8 to "PL", 16 to "KHBPL", 8 to "PL", 32 to "KHBPL", 8 to "PL", 16 to "KHBPL"),
+            sung(126.0, 8 to "P", 16 to "KHBP", 8 to "PL", 32 to "KHBPL", 8 to "PL", 16 to "KHBPL"),
+        )) {
+            val plan = plan(old, new)
+            assertEquals(MixMove.SONG, plan.move)
+            assertEquals(null, plan.fx)
+            assertTrue("$plan", plan.cueInMs < 2_500)
+            assertTrue("$plan", plan.cueOutMs + plan.pivot * plan.overlapMs >= old.signature.durationMs - 3 * 240_000 / 134)
+        }
     }
 
     /** La ricerca prova migliaia di passaggi: deve restare nell'ordine dei decimi di secondo. */
@@ -175,7 +199,7 @@ class MixScoutTest {
 
     /** La battuta di chi entra nel momento in cui resta solo, e quella di chi esce. */
     private fun leftAlone(plan: MixPlan): Pair<Double, Double> {
-        val at = plan.cueOutMs + (if (plan.fx != null) plan.pivot.toDouble() else 1.0) * plan.overlapMs
+        val at = plan.cueOutMs + (if (plan.move == MixMove.DROP) plan.pivot.toDouble() else 1.0) * plan.overlapMs
         return barOf(at) to barOf(plan.incomingTimeFor(at.toLong()).toDouble())
     }
 

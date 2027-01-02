@@ -5,7 +5,6 @@ package com.marco.mlplayer.automix.engine
 import com.marco.mlplayer.automix.api.MixShape
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.pow
 import kotlin.math.sin
 
 object MixCurve {
@@ -25,6 +24,7 @@ object MixCurve {
     /** Quante battute prima del drop il brano nuovo comincia a venire su, e dove si ferma intanto quello vecchio. */
     private const val CLIMB_BARS = 4f
     private const val STEP_BACK = 0.62f
+    private const val HEADROOM_DIP = 0.15f
     private const val MAKE_ROOM = 0.75f
 
     /** Gains (outgoing, incoming) at progress [p] in 0..1. [pivot]: dove il comando passa al brano in entrata. */
@@ -55,7 +55,7 @@ object MixCurve {
     /**
      * Cambio sul drop: il nuovo entra sotto, nelle ultime battute sale con una curva morbida e finisce di aprirsi nella
      * battuta del drop, mentre il vecchio gli fa posto. Il colpo lo danno i bassi e la cassa, non uno scalino di volume.
-     * Dal [pivot] in poi (manca una battuta alla fine) chi esce lo spegne il suo effetto, non il volume.
+     * Dal [pivot] in poi (manca una battuta alla fine) chi esce, già senza bassi, sfuma.
      */
     private fun takeover(t: Float, pivot: Float): Pair<Float, Float> {
         val under = UNDER * sin((t / pivot.coerceAtLeast(0.01f)).coerceAtMost(1f) * PI / 2).toFloat()
@@ -63,7 +63,8 @@ object MixCurve {
         val from = pivot - minOf(CLIMB_BARS * (1f - pivot), pivot / 3)
         val x = ((t - from) / (1f - from).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
         val climb = x * x * (3 - 2 * x)
-        return trim + (STEP_BACK - trim) * climb to under * trim + (1f - under * trim) * climb
+        val leaving = cos(((t - pivot) / (1f - pivot).coerceAtLeast(0.01f)).coerceIn(0f, 1f) * PI / 2).toFloat()
+        return (trim + (STEP_BACK - trim) * climb) * leaving to under * trim + (1f - under * trim) * climb
     }
 
     /** Il nuovo entra piano, sale nella seconda metà ed è pieno sul [pivot]; il vecchio gli fa un po' di posto e poi sfuma. */
@@ -78,12 +79,15 @@ object MixCurve {
     /** Come [gains], ma per disegnarlo: il volume di chi esce comprende il suo effetto. */
     fun heard(p: Float, shape: MixShape, pivot: Float): Pair<Float, Float> {
         val (outgoing, incoming) = gains(p, shape, pivot)
-        if (shape != MixShape.TAKEOVER && shape != MixShape.CUT || p < pivot) return outgoing to incoming
-        // l'eco svanisce
-        val left = 1f - (p - pivot) / (1f - pivot).coerceAtLeast(0.01f)
-        val tail = left.coerceIn(0f, 1f).pow(1.4f)
-        return outgoing * tail to incoming
+        return (if (shape == MixShape.CUT && p >= pivot) 0f else outgoing) to incoming
     }
+
+    /**
+     * Due brani moderni a 0 dBFS sommati superano il fondo scala: a metà passaggio si lascia un po' di spazio, come il
+     * margine di un mixer DJ.
+     */
+    fun headroom(p: Float, shape: MixShape): Float =
+        if (shape == MixShape.HOLD_OUTGOING || shape == MixShape.CUT) 1f else 1f - HEADROOM_DIP * sin(p * PI).toFloat()
 
     /** Progress at which the incoming deck becomes the one the UI shows. */
     fun handOverPoint(shape: MixShape, pivot: Float = 0.5f): Float = when (shape) {

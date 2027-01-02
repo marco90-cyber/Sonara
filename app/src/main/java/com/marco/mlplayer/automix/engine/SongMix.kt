@@ -67,7 +67,7 @@ internal object SongMix {
     }
 
     /** [anchor]: quando il vecchio lascia il posto; [lead]: da quanto il nuovo suona già sotto; [tail]: quanto il vecchio sfuma dopo. */
-    private class Try(val anchor: Double, val lead: Double, val tail: Double, val echo: Boolean, val cost: Double)
+    private class Try(val anchor: Double, val lead: Double, val tail: Double, val cost: Double)
 
     /** Un brano di cui non si sa niente: si fa conto che suoni forte dall'inizio alla fine, così nessuno si sovrappone. */
     private fun unknown(startMs: Long, endMs: Long) = WindowAnalysis(
@@ -91,7 +91,8 @@ internal object SongMix {
         val begin = inStart.toDouble()
         // dopo l'ultimo suono che si sente davvero non c'è più niente da aspettare
         val last = (a.size - 1 downTo 0).firstOrNull { a.loud[it] > FAINT }?.let { a.startMs + (it + 1) * BAND_COLUMN_MS } ?: outEnd.toDouble()
-        val end = minOf(last, outEnd.toDouble())
+        // un attimo prima della fine vera: lì questo lettore passa da solo al brano dopo, e lo si sentirebbe due volte
+        val end = minOf(last, outEnd.toDouble(), input.outgoingDurationMs - MIN_TAIL_MS)
         val earliest = maxOf(end - SEARCH_MS, input.outgoingDurationMs * 0.5, input.fromMs.toDouble(), outro.startMs.toDouble())
         val anchors = (if (outGrid != null) downbeats(outGrid, earliest, end) else steps(earliest, end, 500.0)) + end
         val leads = listOf(0.0) + (if (knownIn == null) emptyList() else if (inGrid != null) downbeats(inGrid, begin + 400, begin + MOST_LEAD_MS) else steps(begin + 500, begin + MOST_LEAD_MS, 500.0)).map { it - begin }
@@ -114,15 +115,10 @@ internal object SongMix {
                 for (tail in TAILS) {
                     val fade = minOf(tail, left)
                     if (fade < MIN_TAIL_MS && tail != TAILS.first()) continue
-                    val cost = cost(a, b, anchor, begin, lead, fade.coerceAtLeast(MIN_TAIL_MS), end, false, clash, input) - bonus - lands
-                    if (cost < (best?.cost ?: Double.MAX_VALUE)) best = Try(anchor, lead, fade.coerceIn(MIN_TAIL_MS, left.coerceAtLeast(MIN_TAIL_MS)), false, cost)
+                    val cost = cost(a, b, anchor, begin, lead, fade.coerceAtLeast(MIN_TAIL_MS), end, clash, input) - bonus - lands
+                    if (cost < (best?.cost ?: Double.MAX_VALUE)) best = Try(anchor, lead, fade.coerceIn(MIN_TAIL_MS, left.coerceAtLeast(MIN_TAIL_MS)), cost)
                 }
             }
-            // l'eco ha senso solo se il nuovo parte subito forte, e serve che l'audio del vecchio continui
-            val tail = FxPlan.Kind.ECHO.beats * (outGrid?.beatMs ?: continue)
-            if (!input.effects || left < tail) continue
-            val cost = cost(a, b, anchor, begin, 0.0, tail, end, true, clash, input) - bonus + if (input.lastMove == MixMove.ECHO) AGAIN else ECHO_COST
-            if (cost < (best?.cost ?: Double.MAX_VALUE)) best = Try(anchor, 0.0, tail, true, cost)
         }
         return best?.let { build(input, it, outGrid, inGrid, begin, b, end) }
     }
@@ -136,13 +132,6 @@ internal object SongMix {
             outGrid == null -> "ritmo di chi esce non riconosciuto"
             abs(outGrid.bpm / inGrid.bpm - 1) < 0.06f -> "a tempo le due melodie si pesterebbero"
             else -> "BPM diversi, ${outGrid.bpm.roundToInt()} e ${inGrid.bpm.roundToInt()}"
-        }
-        if (found.echo) {
-            return MixPlan(
-                cueOutMs = found.anchor.roundToLong(), cueInMs = begin.roundToLong(), overlapMs = found.tail.roundToLong(),
-                shape = MixShape.CUT, style = TransitionStyle.PERCEPTUAL_FADE, bpm = outGrid?.bpm, pivot = 0f, move = MixMove.ECHO,
-                fx = FxPlan(FxPlan.Kind.ECHO, found.anchor, outGrid!!.beatMs), why = "$reason: il vecchio si chiude con l'eco e il nuovo parte da capo",
-            )
         }
         val overlap = found.lead + found.tail
         val seconds = (found.lead / 1000).roundToInt()
@@ -170,7 +159,7 @@ internal object SongMix {
     }
 
     private fun cost(
-        a: Ear, b: Ear, anchor: Double, begin: Double, lead: Double, tail: Double, end: Double, echo: Boolean, clash: Double, input: PlanInput,
+        a: Ear, b: Ear, anchor: Double, begin: Double, lead: Double, tail: Double, end: Double, clash: Double, input: PlanInput,
     ): Double {
         val overlap = lead + tail
         val pivot = (lead / overlap).toFloat()
@@ -185,7 +174,6 @@ internal object SongMix {
         while (ms < until) {
             val p = ((ms - start) / overlap).toFloat()
             val (ga, gb) = when {
-                echo -> (if (p >= 1) 0f else 0.9f * (1 - p).pow(1.4f)) to 1f
                 p >= 1 -> 0f to 1f
                 else -> MixCurve.gains(p, MixShape.UNDER, pivot)
             }
@@ -202,9 +190,9 @@ internal object SongMix {
             if (ms in anchor - 2_000..anchor) before += heard * heard
             if (ms in anchor + 400..anchor + 2_400) after += heard * heard
             if (i >= 0 && j >= 0) {
-                // due ritmi diversi insieme; l'eco ripete un battito solo e sta nel tempo del vecchio, ma svanisce
+                // due ritmi diversi insieme
                 val turning = ms > anchor - TURN_MS && ms < anchor + TURN_MS
-                if (a.beat[i] && b.beat[j] && !turning) cost += TWO_BEATS * ((minOf(ga, gb) - 0.25f) / 0.75f).coerceAtLeast(0f) * if (echo) 0.4 else 1.0
+                if (a.beat[i] && b.beat[j] && !turning) cost += TWO_BEATS * ((minOf(ga, gb) - 0.25f) / 0.75f).coerceAtLeast(0f)
                 cost += clash * ((minOf(ga * a.middle[i], gb * b.middle[j]) - 0.3f) / 0.7f).coerceAtLeast(0f)
                 // l'inizio del nuovo c'è ma non si sente
                 if (lb > 0.1f && gb * lb < 0.5f * ga * la) cost += HIDDEN
@@ -260,6 +248,4 @@ internal object SongMix {
     private const val FALL = 0.15
     private const val SECTION = 1.2
     private const val LANDS = 1.5
-    private const val ECHO_COST = 0.5
-    private const val AGAIN = 2.0
 }

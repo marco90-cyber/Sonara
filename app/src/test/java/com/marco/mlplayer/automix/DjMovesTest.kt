@@ -15,7 +15,6 @@ import com.marco.mlplayer.automix.engine.PlanInput
 import com.marco.mlplayer.automix.engine.TransitionPlanner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,10 +61,8 @@ class DjMovesTest {
         assertTrue("oltre la fine: $plan", plan.endOutMs <= outMs + 5)
         plan.fx?.let { fx ->
             assertTrue("effetto oltre la fine: $plan", fx.endMs <= outMs + 5)
-            // il brano nuovo si apre quando comincia l'eco, o quando finisce il freno
-            val opens = plan.cueOutMs + plan.pivot * plan.overlapMs
-            val expected = if (plan.move == MixMove.BRAKE) fx.endMs else fx.atMs
-            assertEquals("$plan", expected, opens.toDouble(), 3.0)
+            // il brano nuovo si apre quando finisce il freno
+            assertEquals("$plan", fx.endMs, (plan.cueOutMs + plan.pivot * plan.overlapMs).toDouble(), 3.0)
             // e l'effetto comincia su un inizio di battuta
             val grid = BeatGrid(plan.bpm!!, 165_300.0, 1f, 1f)
             assertEquals(0.0, abs(fx.atMs - grid.downbeatAtOrBefore(fx.atMs + 5)), 3.0)
@@ -96,8 +93,9 @@ class DjMovesTest {
         assertEquals(MixMove.BLEND, again.move)
         assertEquals(64, again.bars)
         assertEquals(drop, again.incomingTimeFor(again.bassSwapAtMs!!).toDouble(), 5.0)
-        // senza effetti resta una miscela normale
-        assertNull(plan(outro(124f), intro(124f, listOf(PhraseMark(drop.toLong(), 7f))), effects = false).fx)
+        // il cambio sul drop è fatto solo di volumi e bassi: niente effetti, e non serve accenderli
+        assertNull(plan.fx)
+        assertEquals(MixMove.DROP, plan(outro(124f), intro(124f, listOf(PhraseMark(drop.toLong(), 7f))), effects = false).move)
     }
 
     /** Il brano nuovo si riempie a metà strada: i bassi passano proprio lì. */
@@ -117,49 +115,35 @@ class DjMovesTest {
         assertTrue(plan.outFilter!!.highPass && plan.outFilter!!.targetHz > 2_000)
     }
 
+    /** Il freno solo se il nuovo parte forte, e solo ogni tanto: di solito un brano finisce e l'altro comincia. */
     @Test
-    fun farTempos_leaveWithAnEcho() {
-        val plan = plan(outro(128f), intro(90f))
+    fun farTempos_brakeOnlyNowAndThen() {
+        val strong = intro(90f, start = IntroStyle.COLD)
+        val plan = plan(outro(128f), strong, last = MixMove.SONG)
         check(plan)
-        assertEquals(MixMove.ECHO, plan.move)
+        assertEquals(MixMove.BRAKE, plan.move)
         assertFalse(plan.beatLocked)
         assertTrue(plan.why!!, plan.why!!.contains("128") && plan.why!!.contains("90"))
-        // se il nuovo parte forte non è mai due volte lo stesso effetto
-        val strong = intro(90f, start = IntroStyle.COLD)
-        for ((last, wanted) in listOf(null to MixMove.ECHO, MixMove.ECHO to MixMove.BRAKE, MixMove.BRAKE to MixMove.ECHO)) {
-            val next = plan(outro(128f), strong, last = last)
-            check(next)
-            assertEquals(wanted, next.move)
-        }
-        // e senza ritmo nel brano nuovo
-        assertEquals(MixMove.ECHO, plan(outro(128f), intro(null)).move)
+        for (last in listOf(null, MixMove.BRAKE, MixMove.DROP, MixMove.BLEND)) assertNull(plan(outro(128f), strong, last = last).fx)
+        // un inizio morbido dopo il freno sembrerebbe un buco
+        assertNull(plan(outro(128f), intro(90f), last = MixMove.SONG).fx)
+        assertNull(plan(outro(128f), strong, effects = false, last = MixMove.SONG).fx)
+        // a BPM vicini non serve mai
+        assertNull(plan(outro(124f), intro(126f, start = IntroStyle.COLD), last = MixMove.SONG).fx)
     }
 
+    /** Il freno non taglia una frase cantata se poco prima c'è un punto libero. */
     @Test
-    fun singingFromTheStart_getsACutInTime() {
-        val sings = listOf(VocalSpan(500, 60_000))
-        val plan = plan(outro(124f), intro(126f, start = IntroStyle.COLD), outVocals = listOf(VocalSpan(170_000, 290_000)), inVocals = sings)
-        check(plan)
-        assertEquals(MixMove.CUT, plan.move)
-        assertTrue(plan.beatLocked)
-        // il vecchio resta pulito fino allo stacco
-        assertNull(plan.outFilter)
-        // il nuovo parte sul suo primo battito forte
-        assertEquals(400.0, plan.incomingTimeFor((plan.cueOutMs + plan.pivot * plan.overlapMs).toLong()).toDouble(), 5.0)
-    }
-
-    /** L'eco non taglia una frase cantata se poco prima c'è un punto libero. */
-    @Test
-    fun echo_waitsForTheSinger() {
+    fun brake_waitsForTheSinger() {
         val line = VocalSpan(288_000, 293_000)
-        val plan = plan(outro(128f), intro(90f), outVocals = listOf(line))
+        val plan = plan(outro(128f), intro(90f, start = IntroStyle.COLD), outVocals = listOf(line), last = MixMove.SONG)
         check(plan)
         assertTrue("$plan", plan.fx!!.atMs <= line.startMs + 300 || plan.fx!!.atMs >= line.endMs - 300)
     }
 
     @Test
     fun fadingEnd_isLeftBeforeItDies() {
-        val plan = plan(outro(128f, ending = EndingStyle.FADE_OUT, fadeStart = 280_000), intro(90f))
+        val plan = plan(outro(128f, ending = EndingStyle.FADE_OUT, fadeStart = 280_000), intro(90f, start = IntroStyle.COLD), last = MixMove.SONG)
         check(plan)
         assertTrue("${plan.fx}", plan.fx!!.atMs <= 280_000 + bar(128f))
     }
@@ -170,6 +154,5 @@ class DjMovesTest {
             assertNull(plan.fx)
             assertTrue(plan.move in listOf(MixMove.FADE, MixMove.ENDING))
         }
-        assertNotNull(plan(outro(128f), intro(90f)).fx)
     }
 }
