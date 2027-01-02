@@ -41,12 +41,17 @@ internal object MixScout {
         val allowDrop: Boolean,
         /** Il passaggio di prima era già un cambio sul drop. */
         val droppedBefore: Boolean,
-    )
+    ) {
+        /** Solo le ultime battute del vecchio sotto all'inizio vero del nuovo: dei due brani non si perde niente. */
+        fun atTheEnds() = Limits(
+            SHORT, outEnd, maxOf(outFrom, outEnd - SHORT - LONGEST_TAIL), intoFrom, 0, pace, songs, allowDrop, droppedBefore,
+        )
+    }
 
     private val LENGTHS = listOf(4, 8, 12, 16, 20, 24, 32, 48, 64)
 
     /** I passaggi migliori con sovrapposizione, dal più convincente. */
-    fun blends(out: TrackMap, into: TrackMap, limits: Limits, most: Int = 24): List<Spot> {
+    fun blends(out: TrackMap, into: TrackMap, limits: Limits, most: Int): List<Spot> {
         val found = ArrayList<Spot>()
         val outLoss = loss(out, limits.outEnd)
         val intoSkip = skip(into, limits.intoFrom)
@@ -288,6 +293,7 @@ internal object MixScout {
     }
 
     private const val AROUND = 4
+    internal const val SHORT = 8
     private const val OFF_PHRASE = 3.0
     /** Ogni raddoppio della durata: due brani che stanno bene insieme si lasciano insieme. */
     private const val LENGTH_VALUE = 1.5
@@ -307,6 +313,6 @@ internal object MixScout {
     /** Con un'intro più corta non c'è il tempo di far entrare il nuovo: meglio arrivare fino al suo break. */
     private const val SHORTEST_DROP = 7
     /** Una coda più lunga è un finale su cui si può mixare. */
-    private const val LONGEST_TAIL = 12
+    internal const val LONGEST_TAIL = 12
     private const val LN2 = 0.6931471805599453
 }

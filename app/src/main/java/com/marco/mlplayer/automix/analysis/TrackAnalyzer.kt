@@ -202,6 +202,9 @@ object TrackAnalyzer {
             return with(GridFit(old.bpm, old.period, old.downbeatFrame + ms / sound.frameMs, old.confidence, old.barConfidence, old.sides, old.bars, old.turn))
         }
 
+        /** La stessa griglia, confermata da qualcos'altro: ci si può contare almeno per [atLeast]. */
+        fun sure(atLeast: Double): Reading = fit?.let { with(it.sure(atLeast)) } ?: this
+
         /** L'inizio della battuta è [beats] battiti più avanti. */
         fun turned(beats: Int): Reading {
             val old = fit ?: return this

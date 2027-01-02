@@ -126,4 +126,46 @@ class TwoEndsTest {
         // e un brano tutto sulla griglia non ne ha
         assertTrue(TrackAnalyzer.read(AutoMixSignals.dance(bpm, 80.0, 0.4), RATE, 0.0, dj = true).analysis.barShifts.all { it == 0 })
     }
+
+    /** Un finale con pochi colpi chiari in mezzo ad altri a caso: da solo non basta, ma l'inizio dice lo stesso tempo. */
+    @Test
+    fun unclearEnd_isConfirmedByTheStart() {
+        val first = TrackAnalyzer.read(AutoMixSignals.dance(bpm, 60.0, 0.4), RATE, 0.0, dj = true)
+        var unclear = 0
+        var saved = 0
+        for (seed in 1..24) {
+            val random = Random(seed)
+            val pcm = AutoMixSignals.dance(bpm, 60.0, 0.4)
+            for (i in pcm.indices) pcm[i] *= 0.02f + 0.01f * (seed % 6)
+            repeat(500) {
+                val from = (random.nextDouble() * 59 * RATE).toInt()
+                val loud = 0.1 + 0.5 * random.nextDouble()
+                for (i in 0 until RATE / 20) pcm[from + i] += (loud * Math.exp(-i / (RATE * 0.015)) * (random.nextDouble() * 2 - 1)).toFloat()
+            }
+            val last = TrackAnalyzer.read(pcm, RATE, 256 * beat, dj = true)
+            if ((last.grid?.confidence ?: 0f) >= 0.6f) continue
+            unclear++
+            val grid = TwoEnds.reconcile(first, last).outro?.grid?.takeIf { it.confidence >= 0.6f } ?: continue
+            saved++
+            val off = (grid.downbeatMs - 400.0) / beat
+            assertEquals("$seed: fuori di $off battiti", 0.0, abs(off - Math.round(off)), 0.1)
+        }
+        assertTrue("$unclear incerti, $saved confermati", unclear > 2 && saved * 2 > unclear)
+    }
+
+    /** Solo rumore: nessuno può confermarlo. */
+    @Test
+    fun noise_isNeverConfirmed() {
+        val first = TrackAnalyzer.read(AutoMixSignals.dance(bpm, 60.0, 0.4), RATE, 0.0, dj = true)
+        val wrong = (1..12).count { seed ->
+            val random = Random(seed)
+            val pcm = FloatArray(60 * RATE)
+            repeat(300) {
+                val from = (random.nextDouble() * 59 * RATE).toInt()
+                for (i in 0 until RATE / 20) pcm[from + i] += (0.5 * Math.exp(-i / (RATE * 0.015)) * (random.nextDouble() * 2 - 1)).toFloat()
+            }
+            (TwoEnds.reconcile(first, TrackAnalyzer.read(pcm, RATE, 256 * beat, dj = true)).outro?.grid?.confidence ?: 0f) >= 0.6f
+        }
+        assertTrue("$wrong", wrong <= 1)
+    }
 }

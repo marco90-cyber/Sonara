@@ -293,7 +293,7 @@ object TransitionPlanner {
         val pace = outGrid.barMs * ratio / inGrid.barMs
         val limits = maps.limits(input, outEnd, inStart, pace, longest)
         val shape = if (input.settings.spectralFilterSweepsEnabled) MixShape.BASS_SWAP else MixShape.EQUAL_POWER
-        val best = MixScout.blends(maps.out, maps.into, limits).mapNotNull { spot ->
+        fun best(limits: MixScout.Limits, most: Int) = MixScout.blends(maps.out, maps.into, limits, most).mapNotNull { spot ->
             val overlap = spot.bars * outGrid.barMs
             val candidate = Candidate(spot.bars, maps.out.msAt(spot.out), maps.into.msAt(spot.into).coerceAtLeast(0.0), overlap, 0)
             if (spot.drop && !tailFits(candidate, input)) return@mapNotNull null
@@ -301,12 +301,15 @@ object TransitionPlanner {
             val vocals = VocalCheck.of(input.outgoingSignature, input.incomingSignature, candidate.cueOut, candidate.cueIn, overlap, ratio, MixShape.BASS_SWAP)
             if (vocals.clashMs > MAX_BEATMIX_CLASH_MS) return@mapNotNull null
             Triple(spot, candidate to vocals, spot.score - (if (vocals.cutsLine) 1.5 else 0.0) - (if (vocals.hidesEntry) 1.0 else 0.0))
-        }.maxByOrNull { it.third } ?: return null
-        // sotto questo voto i due brani insieme si danno fastidio
-        if (best.third < if (limits.songs) WORST_SONG_BLEND else WORST_BLEND) return null
+        }.maxByOrNull { it.third }
+        // sotto questo voto i due brani insieme a lungo si danno fastidio: se i BPM sono vicini restano a tempo solo il
+        // finale di uno e l'inizio dell'altro
+        val close = abs(ratio - 1f) <= SONG_MAX_TEMPO_STRETCH && input.settings.djMode
+        val best = best(limits, 24)?.takeIf { it.third >= if (limits.songs) WORST_SONG_BLEND else WORST_BLEND }
+            ?: (if (close) best(limits.atTheEnds(), 200)?.takeIf { it.third >= WORST_SHORT_BLEND } else null) ?: return null
         val (spot, found) = best
         val (candidate, vocals) = found
-        val why = MixScout.explain(maps.out, maps.into, spot, pace) + if (dissonant && !spot.drop && input.settings.djMode) "; tonalità lontane, chi esce perde le note" else ""
+        val why = MixScout.explain(maps.out, maps.into, spot, pace) + if (dissonant && !spot.drop && input.settings.djMode && !limits.songs) "; tonalità lontane, chi esce perde le note" else ""
         val drift = List(spot.bars + 1) { maps.into.shiftAt(spot.into + ((it + 0.5) * pace).toInt()) - maps.out.shiftAt(spot.out + it) * ratio }
         return blend(
             input, candidate, spot.swap.toDouble(), spot.drop, outGrid, inGrid, ratio, keys, dissonant, shape, why,
@@ -362,7 +365,7 @@ object TransitionPlanner {
             inGrid = inGrid,
             bars = chosen.bars,
             pivot = ((turn - chosen.cueOut) / overlap).toFloat(),
-            move = if (drop) MixMove.DROP else if (dissonant && input.settings.djMode) MixMove.FILTER else MixMove.BLEND,
+            move = if (drop) MixMove.DROP else if (dissonant && input.settings.djMode && isDance(input)) MixMove.FILTER else MixMove.BLEND,
             why = why,
         )
     }
@@ -570,6 +573,7 @@ object TransitionPlanner {
     private const val DROP_BONUS = 3.0
     private const val WORST_BLEND = -3.0
     private const val WORST_SONG_BLEND = 2.0
+    private const val WORST_SHORT_BLEND = -12.0
     private const val SONG_BLEND_MS = 17_000.0
     private const val DROP_RAMP_MS = 60L
     private const val VOCAL_CLASH_MS = 4_000L

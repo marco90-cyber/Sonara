@@ -149,6 +149,25 @@ class MixScoutTest {
         }
     }
 
+    /** Canzoni a BPM vicini, piene fino all'ultimo e dal primo secondo: si passa sempre a tempo, mai una dopo l'altra. */
+    @Test
+    fun closeTempos_areAlwaysInTime() {
+        val kolors = song(listOf(8 to "PL", 16 to "KHBPL", 16 to "KHPL", 16 to "KHBPL", 8 to "PL", 24 to "KHBPL", 4 to "PL", 1 to "P"), 127.0)
+        val kuduro = song(listOf(4 to "RBPL", 16 to "RHBPL", 8 to "RPL", 16 to "RHBPL", 8 to "RPL", 24 to "RHBPL", 6 to "RHBPLF"), 130.0)
+        val makeba = song(listOf(8 to "PL", 16 to "KHBPL", 8 to "PL", 32 to "KHBPL"), 124.0)
+        val amore = song(listOf(2 to "PL", 16 to "RHBPL", 16 to "RHPL", 16 to "RHBPL", 8 to "PL", 24 to "RHBPL", 2 to "PL"), 118.0)
+        val alors = song(listOf(4 to "P", 8 to "KP", 16 to "KHBPL", 16 to "KHPL", 16 to "KHBPL", 8 to "PL", 24 to "KHBPL", 4 to "KHBPLF"), 120.0)
+        val queue = listOf(kolors, kuduro, makeba, amore, alors, makeba)
+        for ((a, b) in queue.zipWithNext()) {
+            val plan = plan(a, b)
+            assertTrue("$plan", plan.beatLocked && plan.bars!! >= 4)
+            assertTrue("$plan", plan.move == MixMove.BLEND || plan.move == MixMove.DROP || plan.move == MixMove.FILTER)
+            // del vecchio si sente quasi tutto, e il nuovo comincia vicino al suo inizio
+            assertTrue("$plan", plan.cueOutMs + plan.overlapMs >= a.signature.durationMs - 22_000)
+            assertTrue("$plan", plan.cueInMs < 10_000)
+        }
+    }
+
     /** La ricerca prova migliaia di passaggi: deve restare nell'ordine dei decimi di secondo. */
     @Test
     fun search_isQuick() {

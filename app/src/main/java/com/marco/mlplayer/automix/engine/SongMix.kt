@@ -192,7 +192,7 @@ internal object SongMix {
             if (i >= 0 && j >= 0) {
                 // due ritmi diversi insieme
                 val turning = ms > anchor - TURN_MS && ms < anchor + TURN_MS
-                if (a.beat[i] && b.beat[j] && !turning) cost += TWO_BEATS * ((minOf(ga, gb) - 0.25f) / 0.75f).coerceAtLeast(0f)
+                if (a.beat[i] && b.beat[j] && !turning) cost += TWO_BEATS * ((minOf(ga * la, gb * lb) - 0.25f) / 0.75f).coerceIn(0f, 1f)
                 cost += clash * ((minOf(ga * a.middle[i], gb * b.middle[j]) - 0.3f) / 0.7f).coerceAtLeast(0f)
                 // l'inizio del nuovo c'è ma non si sente
                 if (lb > 0.1f && gb * lb < 0.5f * ga * la) cost += HIDDEN

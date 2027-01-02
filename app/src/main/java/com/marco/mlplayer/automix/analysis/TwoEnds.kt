@@ -18,6 +18,12 @@ internal object TwoEnds {
         val notes = ArrayList<String>()
         var a = sameTempo(intro, outro, "inizio", notes)
         var b = sameTempo(outro, a, "fine", notes)
+        // incerti tutti e due, ma dicono lo stesso tempo
+        if (a.unsure() && b.unsure() && abs(a.grid!!.bpm / b.grid!!.bpm - 1f) < SAME) {
+            a = a.sure(CONFIRMED)
+            b = b.sure(CONFIRMED)
+            notes += "tempo confermato dai due capi"
+        }
         // 88 all'inizio e 177 alla fine sono lo stesso tempo contato in due modi: si tiene quello più comodo
         val times = (a.grid?.bpm ?: 0f) / (b.grid?.bpm ?: 1f)
         if (abs(times - 2f) < 0.01f || abs(times - 0.5f) < 0.005f) {
@@ -65,15 +71,23 @@ internal object TwoEnds {
         return Result(a, b, notes.joinToString(", ").ifEmpty { null })
     }
 
-    /** Se l'altro capo è molto più sicuro e dice un altro tempo (105 invece di 131), si rilegge col suo. */
+    /**
+     * Se l'altro capo è molto più sicuro e dice un altro tempo (105 invece di 131), si rilegge col suo. Un capo senza
+     * un tempo chiaro (un finale che sfuma, una coda di solo piano) prende quello dell'altro, se i suoi colpi ci stanno.
+     */
     private fun sameTempo(mine: Reading, other: Reading, name: String, notes: MutableList<String>): Reading {
-        val sure = other.grid?.takeIf { it.confidence >= 0.85f } ?: return mine
         val own = mine.grid
         val confidence = own?.confidence ?: 0f
+        val sure = other.grid?.takeIf { it.confidence >= if (confidence < 0.6f) 0.6f else 0.85f } ?: return mine
         if (confidence >= sure.confidence) return mine
         if (own != null && confidence >= 0.6f && abs(own.bpm / sure.bpm - 1f) < 0.03f) return mine
         val again = mine.at(sure.bpm.toDouble())
         val now = again.grid?.confidence ?: 0f
+        // cercato intorno a quel tempo, torna uguale al millesimo: non è un caso
+        if (confidence < 0.6f && now in FAINT..0.6f && abs(again.grid!!.bpm / sure.bpm - 1f) < SAME) {
+            notes += "$name: poco chiaro, confermato dall'altro capo"
+            return again.sure(CONFIRMED)
+        }
         if (now < 0.6f || now < confidence - 0.1f) return mine
         notes += "$name: ${own?.bpm ?: 0f} BPM corretti in ${again.grid?.bpm}"
         return again
@@ -95,10 +109,15 @@ internal object TwoEnds {
     /** Quanto un tempo è lontano da quelli in cui si conta di solito. */
     private fun comfort(bpm: Float): Float = maxOf(80f - bpm, bpm - 160f, 0f)
 
+    private fun Reading.unsure(): Boolean = (grid?.confidence ?: 0f) in FAINT..0.6f
     private fun Reading.weight(): Double = (grid?.confidence ?: 0f).toDouble()
     private fun Reading.barSure(): Boolean = (grid?.barConfidence ?: 0f) >= 0.5f
 
     private const val BAR = 4
+    /** Sotto questa affidabilità i colpi non seguono nessuna griglia. */
+    private const val FAINT = 0.3f
+    private const val SAME = 0.0015f
+    private const val CONFIRMED = 0.62
     private const val NEAR = 0.124
     /** Sotto questo scarto è l'errore normale della misura. */
     private const val SMALL_MS = 12.0
